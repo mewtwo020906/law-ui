@@ -36,7 +36,9 @@ VERSION = "0.4.0"
 
 
 class LocalServer(ThreadingHTTPServer):
-    allow_reuse_address = True
+    # Keep a second launcher from silently binding the same endpoint on Windows.
+    # The launcher performs an explicit preflight check before starting us.
+    allow_reuse_address = False
     daemon_threads = True
 
     def __init__(self, server_address, RequestHandlerClass, bind_and_activate=True, *, db_path=None):

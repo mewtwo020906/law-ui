@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess
 import sys
 import time
@@ -29,6 +30,19 @@ def _child_flags() -> int:
     if os.name != "nt":
         return 0
     return getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def _ensure_ports_available(backend_port: int, frontend_port: int) -> None:
+    if not 1 <= backend_port <= 65535 or not 1 <= frontend_port <= 65535:
+        raise ValueError("端口必须在 1 到 65535 之间")
+    if backend_port == frontend_port:
+        raise RuntimeError("后端和前端不能使用同一端口")
+    for label, port in (("后端", backend_port), ("前端", frontend_port)):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            try:
+                probe.bind(("127.0.0.1", port))
+            except OSError as error:
+                raise RuntimeError(f"{label}端口 {port} 已被占用") from error
 
 
 def _start_backend(python: str, port: int, provider_base_url: str | None, provider_model: str | None) -> subprocess.Popen:
@@ -103,6 +117,12 @@ def main(argv: list[str] | None = None) -> int:
     if not BACKEND.is_file() or not FRONTEND.is_dir():
         print("外层项目不完整，需要 backend/server.py 和 frontend/。", file=sys.stderr)
         return 2
+
+    try:
+        _ensure_ports_available(args.backend_port, args.frontend_port)
+    except (OSError, RuntimeError, ValueError) as error:
+        print(f"启动失败：{error}", file=sys.stderr)
+        return 1
 
     backend_url = f"http://127.0.0.1:{args.backend_port}"
     frontend_url = _frontend_url(args.frontend_port, backend_url)
