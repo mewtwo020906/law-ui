@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 from urllib import error, request
 from urllib.parse import urlencode
 
@@ -19,6 +20,7 @@ if str(BACKEND) not in sys.path:
     sys.path.insert(0, str(BACKEND))
 
 from model_provider import ProviderNotConfigured  # noqa: E402
+from exporter import ExportError  # noqa: E402
 from server import ApiHandler, LocalServer  # noqa: E402
 
 
@@ -111,6 +113,29 @@ class WorkbenchApiTests(unittest.TestCase):
         status, raw, _ = self.call("GET", f"/api/tasks/{task_id}/export?" + urlencode({"case_id": case_id}))
         self.assertEqual(status, 200)
         self.assertTrue(raw.startswith(b"PK"))
+        status, _, exports = self.call("GET", "/api/exports?" + urlencode({"task_id": task_id, "case_id": case_id}))
+        self.assertEqual(status, 200)
+        self.assertEqual(len(exports["exports"]), 1)
+        export_record = exports["exports"][0]
+        self.assertEqual(export_record["status"], "completed")
+        self.assertTrue((self.httpd.storage.export_dir / export_record["relative_path"]).is_file())
+        status, raw, _ = self.call("GET", f"/api/exports/{export_record['id']}/download?" + urlencode({"case_id": case_id}))
+        self.assertEqual(status, 200)
+        self.assertTrue(raw.startswith(b"PK"))
+        status, _, info = self.call("GET", "/api/info")
+        self.assertEqual(status, 200)
+        self.assertIn("export_records", info["features"])
+
+    def test_export_failure_keeps_failed_record(self) -> None:
+        task = self.httpd.storage.create_task("导出失败记录")
+        with patch("server.export_docx", side_effect=ExportError("writer failed")):
+            status, _, payload = self.call("GET", f"/api/tasks/{task['id']}/export")
+        self.assertEqual(status, 500)
+        self.assertEqual(payload["error"], "writer failed")
+        records = self.httpd.storage.list_export_records(task_id=task["id"])
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["status"], "failed")
+        self.assertEqual(records[0]["error"], "writer failed")
 
     def test_import_reports_scanned_pdf_ocr_guidance(self) -> None:
         try:

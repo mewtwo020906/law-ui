@@ -1,6 +1,6 @@
 # 当前开发基线与验收矩阵
 
-更新时间：2026-12-26
+更新时间：2026-12-27
 
 ## 1. 基线结论
 
@@ -16,15 +16,15 @@ Open WebUI 集成尚未纳入本基线。后续集成须通过独立的适配层
 | --- | --- |
 | 仓库 | `cross-platform-workbench` |
 | 分支 | `main` |
-| 提交 | `3af845803fe58f23186b9666a3be74b22d9e3997` |
-| 提交说明 | `feat: structure counterargument review items` |
-| 提交时间 | 2026-12-27 00:05:05 +08:00 |
+| 提交 | `148f23eb7abc7ebc70f3099dee330f43f5c9c19a` |
+| 提交说明 | `feat: persist export records` |
+| 提交时间 | 2026-12-27 00:36:09 +08:00 |
 | 工作区状态 | 干净，跟踪 `origin/main` |
 | Python | 3.12.7 |
 | python-docx | 1.2.0 |
 | PyMuPDF | 1.27.2.3 |
 | 测试命令 | `python -m unittest discover -s tests -q` |
-| 最近测试结果 | 133 项，131 项通过，2 项跳过，耗时 112.524 秒 |
+| 最近测试结果 | 135 项，133 项通过，2 项跳过，耗时 114.030 秒 |
 | 浏览器证据 | Windows Chrome 159，Playwright，本地 OpenAI 兼容假服务 |
 
 最近一次测试的完整结果是 `OK (skipped=2)`。两个跳过项分别与 Windows 无法执行 macOS 原生 Chrome 流程和符号链接权限有关。
@@ -69,7 +69,7 @@ Open WebUI 集成尚未纳入本基线。后续集成须通过独立的适配层
 | GAP-03 | 外发关闭、未确认外发和失败分类已有测试，仍需补无可靠命中时禁止空材料外发的边界 | 已完成 | `backend/server.py`、`backend/storage.py`、`tests/test_api_workbench.py` | 无可靠命中时在创建任务前阻断外发，`key_ref` 由服务端生成且不接受客户端秘密 |
 | GAP-04 | 空文字或扫描 PDF 有时返回通用正文为空，未统一提示没有文字层和未执行 OCR | 已完成 | `backend/storage.py`、`tests/test_storage.py`、`tests/test_case_import.py` | 区分普通空正文和扫描 PDF，统一返回明确提示并禁止创建空资料 |
 | GAP-05 | `counterarguments` 当前固定为空，Word 会回退成需要人工补充 | 已完成 | `backend/answer_guard.py`、`backend/exporter.py`、`tests/test_answer_guard.py`、`tests/test_exporter.py` | 生成带状态、引用 ID、依据类型和待核原因的结构化反方核查项，并写入 Word |
-| GAP-06 | Word 每次在临时目录生成，没有 `export_records` 持久化记录 | P1 | `backend/server.py`、`backend/storage.py` | 稳定导出目录和导出记录表 |
+| GAP-06 | Word 每次在临时目录生成，没有 `export_records` 持久化记录 | 已完成 | `backend/server.py`、`backend/storage.py`、`tests/test_storage.py`、`tests/test_api_workbench.py` | 使用稳定导出目录和导出记录表，支持查询与下载 |
 | GAP-07 | 当前资料版本保存抽取正文，原始二进制保存策略尚未决定 | P1 | `backend/storage.py` | 实现原件存储，或在基线文档明确首版只保存规范化正文 |
 | GAP-08 | 当前浏览器证据使用本地假模型，未连接真实供应商 | 发布闸门 | `docs/browser_e2e_evidence.md` | 取得授权后完成一次真实模型闭环 |
 | GAP-09 | macOS 原生 Chrome 流程在 Windows 上跳过 | 发布闸门 | `tests/test_macos_chrome_e2e.py` | 在目标 macOS 执行同一命令 |
@@ -105,6 +105,14 @@ Open WebUI 集成尚未纳入本基线。后续集成须通过独立的适配层
 - 反方项只基于已有支持性材料生成核查问题，明确标记 `pending_review`，不会虚构相反事实或法源。
 - Word 导出读取任务中的 `answer_meta`，在“正反分析”章节输出带引用标记的待核反方意见。
 
+### P1-01 已完成
+
+- 导出目录默认位于 SQLite 数据库目录下的 `exports`，也可使用 `WORKBENCH_EXPORT_DIR` 配置。
+- `export_records` 持久化任务、案件、格式、文件名、相对路径、状态、文件大小、引用数量、警告和错误。
+- 现有任务导出接口继续返回 Word 文件，同时写入完成或失败记录并返回记录 ID 响应头。每次导出使用记录目录保存，下载文件名保持 `research-{task_id}.docx`。
+- 新增 `/api/exports` 查询和单条记录下载接口，查询遵循公开资料和当前案件隔离规则。
+- 当前备份接口仍不携带导出二进制文件，换机恢复导出文件和记录的验证保留在 AC-11 发布闸门。
+
 ## 5. AC-01 到 AC-12 验收矩阵
 
 状态说明如下。
@@ -124,7 +132,7 @@ Open WebUI 集成尚未纳入本基线。后续集成须通过独立的适配层
 | AC-07 | 甲乙两案隔离，乙案内容不进入甲案回答、外发清单和 Word | `test_browser_case_isolation_for_documents_search_and_research`、外发清单测试 | Windows 本机临时 SQLite 和假服务 | 已通过 | Open WebUI 接入后重跑同样的隔离场景 |
 | AC-08 | 401、429、超时和响应格式错误分类，保留检索且不自动重试 | `tests/test_model_provider.py`、API 测试、浏览器失败测试 | 使用本地假服务模拟故障 | 已通过 | 将无命中和未确认边界纳入同一组安全回归 |
 | AC-09 | 关闭页面后重新打开历史会话，已完成结果可读，未完成状态真实 | 历史筛选、研究流程、恢复和浏览器刷新测试 | 已在 Windows 临时数据库验证 | 已通过 | Open WebUI 采用后确认其会话与后端任务不会重复调用 |
-| AC-10 | 导出可编辑 Word，章节稳定，至少三处引用可回查 | `tests/test_exporter.py`、浏览器研究和 Word 导出测试 | 已用 Python 重新打开 DOCX，未用目标 WPS 实测 | 部分验证 | 完成 WPS 实机检查，并补导出记录持久化 |
+| AC-10 | 导出可编辑 Word，章节稳定，至少三处引用可回查 | `tests/test_exporter.py`、`tests/test_storage.py`、`tests/test_api_workbench.py`、浏览器研究和 Word 导出测试 | 已用 Python 重新打开 DOCX，未用目标 WPS 实测 | 部分验证 | 完成 WPS 实机检查，并在另一目录或另一台机器验证记录与文件恢复 |
 | AC-11 | 备份和恢复资料、会话、引用，校验失败时拒绝覆盖 | `tests/test_backup.py`、浏览器备份恢复和篡改拒绝测试 | 已在第二个本机服务和临时目录验证 | 部分验证 | 重新验证原始文件策略、导出记录和换机恢复 |
 | AC-12 | 法律代码目录只读，文件摘要和修改时间可见且不被修改 | `tests/test_backend.py`、法律代码 manifest 浏览器测试 | Windows 本机已验证，符号链接分支因权限跳过 | 部分验证 | 在有符号链接权限的环境补跑，保留当前跳过原因 |
 
@@ -150,7 +158,8 @@ Open WebUI 集成尚未纳入本基线。后续集成须通过独立的适配层
 4. 已完成 P0-04 外发无命中和密钥边界回归
 5. 已完成 P0-05 扫描 PDF 的统一提示
 6. 已完成 P0-06 反方分析结构
-7. 重新执行 AC-01 到 AC-08
-8. 再开始 Open WebUI 集成试验
+7. 已完成 P1-01 导出记录持久化
+8. 重新执行 AC-01 到 AC-08
+9. 再开始 Open WebUI 集成试验
 
 Open WebUI 集成应以当前后端 API 为业务边界。它不能替代案件隔离、引用绑定、外发确认和任务状态保存。

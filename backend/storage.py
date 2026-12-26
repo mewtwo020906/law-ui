@@ -151,6 +151,9 @@ class Storage:
         configured = path or os.environ.get("WORKBENCH_DB_PATH")
         self.path = Path(configured) if configured else Path(__file__).resolve().parents[1] / "data" / "workbench.sqlite3"
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        configured_export_dir = os.environ.get("WORKBENCH_EXPORT_DIR")
+        self.export_dir = Path(configured_export_dir) if configured_export_dir else self.path.parent / "exports"
+        self.export_dir.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         self.db = sqlite3.connect(self.path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
@@ -220,6 +223,15 @@ class Storage:
           error TEXT, created_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS audit_events_case_idx ON audit_events(case_id, created_at);
+        CREATE TABLE IF NOT EXISTS export_records (
+          id TEXT PRIMARY KEY, task_id TEXT NOT NULL, case_id TEXT,
+          file_format TEXT NOT NULL, filename TEXT NOT NULL, relative_path TEXT NOT NULL,
+          status TEXT NOT NULL, file_size INTEGER NOT NULL DEFAULT 0,
+          citations_count INTEGER NOT NULL DEFAULT 0, warnings_json TEXT NOT NULL DEFAULT '[]',
+          error TEXT, created_at TEXT NOT NULL, completed_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS export_records_task_idx ON export_records(task_id, created_at);
+        CREATE INDEX IF NOT EXISTS export_records_case_idx ON export_records(case_id, created_at);
         """)
         # Cards were intentionally kept backwards compatible with the first
         # milestone.  These columns describe reusable method metadata only.
@@ -397,6 +409,107 @@ class Storage:
                 (limit,),
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def _format_export_record(self, row: sqlite3.Row | None) -> dict[str, Any] | None:
+        if not row:
+            return None
+        item = dict(row)
+        try:
+            item["warnings"] = json.loads(item.pop("warnings_json") or "[]")
+        except (TypeError, ValueError, json.JSONDecodeError):
+            item["warnings"] = []
+            item.pop("warnings_json", None)
+        return item
+
+    @_synchronised
+    def create_export_record(self, task_id: str, case_id: str | None = None,
+                             *, file_format: str = "docx", filename: str | None = None,
+                             relative_path: str | None = None) -> dict[str, Any]:
+        """Create a pending export record before writing the stable file."""
+        task_id = _clean(task_id, 120) or ""
+        if not task_id:
+            raise ValueError("task_id 必填")
+        record_id = _id("export")
+        file_format = _clean(file_format, 20) or "docx"
+        if not filename:
+            filename = f"research-{task_id}.docx" if file_format == "docx" else f"{file_format}-{task_id}.{file_format}"
+        filename = _clean(filename, 240) or f"{file_format}-{task_id}.{file_format}"
+        relative_path = _clean(relative_path, 500) or f"{record_id}/{filename}"
+        created_at = now()
+        with self.db:
+            self.db.execute(
+                """INSERT INTO export_records
+                (id,task_id,case_id,file_format,filename,relative_path,status,file_size,citations_count,warnings_json,error,created_at,completed_at)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (record_id, task_id, _clean(case_id, 120), file_format, filename, relative_path,
+                 "pending", 0, 0, "[]", None, created_at, None),
+            )
+        return self._format_export_record(self.db.execute(
+            "SELECT * FROM export_records WHERE id=?", (record_id,)
+        ).fetchone()) or {}
+
+    @_synchronised
+    def finish_export_record(self, record_id: str, *, status: str = "completed",
+                             file_size: int = 0, citations_count: int = 0,
+                             warnings: list[str] | None = None,
+                             error: str | None = None) -> dict[str, Any] | None:
+        record_id = _clean(record_id, 120) or ""
+        status = _clean(status, 40) or "failed"
+        safe_warnings = [str(item).strip() for item in (warnings or []) if str(item).strip()]
+        completed_at = now()
+        with self.db:
+            self.db.execute(
+                """UPDATE export_records
+                   SET status=?,file_size=?,citations_count=?,warnings_json=?,error=?,completed_at=?
+                   WHERE id=?""",
+                (status, max(0, int(file_size or 0)), max(0, int(citations_count or 0)),
+                 json.dumps(safe_warnings, ensure_ascii=False), _clean(error, 500), completed_at, record_id),
+            )
+        return self._format_export_record(self.db.execute(
+            "SELECT * FROM export_records WHERE id=?", (record_id,)
+        ).fetchone())
+
+    @_synchronised
+    def list_export_records(self, case_id: str | None = None, task_id: str | None = None,
+                            limit: int = 100) -> list[dict[str, Any]]:
+        limit = max(1, min(int(limit), 500))
+        conditions = ["(case_id IS NULL OR case_id=?)" if case_id else "case_id IS NULL"]
+        params: list[Any] = [case_id] if case_id else []
+        if task_id:
+            conditions.append("task_id=?")
+            params.append(_clean(task_id, 120) or "")
+        rows = self.db.execute(
+            f"SELECT * FROM export_records WHERE {' AND '.join(conditions)} ORDER BY created_at DESC LIMIT ?",
+            [*params, limit],
+        ).fetchall()
+        records = []
+        for row in rows:
+            record = self._format_export_record(row)
+            if record:
+                records.append(record)
+        return records
+
+    @_synchronised
+    def get_export_record(self, record_id: str, case_id: str | None = None) -> dict[str, Any] | None:
+        record_id = _clean(record_id, 120) or ""
+        if case_id:
+            row = self.db.execute(
+                "SELECT * FROM export_records WHERE id=? AND (case_id IS NULL OR case_id=?)",
+                (record_id, case_id),
+            ).fetchone()
+        else:
+            row = self.db.execute(
+                "SELECT * FROM export_records WHERE id=? AND case_id IS NULL", (record_id,)
+            ).fetchone()
+        return self._format_export_record(row)
+
+    def resolve_export_path(self, relative_path: str) -> Path:
+        """Resolve a persisted export path while keeping it inside export_dir."""
+        root = self.export_dir.resolve()
+        path = (root / relative_path).resolve()
+        if path != root and root not in path.parents:
+            raise ValueError("导出文件路径无效")
+        return path
 
     def _scope(self, case_id: str | None) -> tuple[str, ...]:
         if case_id:

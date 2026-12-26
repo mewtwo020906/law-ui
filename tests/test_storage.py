@@ -110,6 +110,31 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(result["status"], "matched")
         self.assertEqual(result["hits"][0]["page"], 1)
 
+    def test_export_records_persist_status_and_case_scope(self) -> None:
+        task = self.store.create_task("export record task", case_id=self.private["id"])
+        record = self.store.create_export_record(task["id"], self.private["id"])
+        self.assertEqual(record["status"], "pending")
+        completed = self.store.finish_export_record(
+            record["id"], status="completed", file_size=123,
+            citations_count=2, warnings=["待核实内容需要人工复核"],
+        )
+        self.assertEqual(completed["status"], "completed")
+        self.assertEqual(completed["file_size"], 123)
+        self.assertEqual(completed["warnings"], ["待核实内容需要人工复核"])
+        self.assertEqual(self.store.list_export_records(), [])
+        listed = self.store.list_export_records(self.private["id"], task["id"])
+        self.assertEqual([item["id"] for item in listed], [record["id"]])
+        self.assertEqual(self.store.get_export_record(record["id"], self.private["id"])["task_id"], task["id"])
+        failed = self.store.create_export_record(task["id"], self.private["id"])
+        self.store.finish_export_record(failed["id"], status="failed", error="writer failed")
+        self.assertEqual(self.store.get_export_record(failed["id"], self.private["id"])["error"], "writer failed")
+        database_path = self.store.path
+        self.store.close()
+        self.store = Storage(database_path)
+        reopened = self.store.get_export_record(record["id"], self.private["id"])
+        self.assertEqual(reopened["status"], "completed")
+        self.assertEqual(reopened["relative_path"], f"{record['id']}/{record['filename']}")
+
     def test_private_tasks_are_scoped_to_the_selected_case(self) -> None:
         task = self.store.create_task("甲案内部问题", case_id=self.private["id"])
         self.assertIsNone(self.store.get_task(task["id"]))

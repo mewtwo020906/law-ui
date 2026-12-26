@@ -8,12 +8,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import platform as host_platform
 from pathlib import Path
 import sys
-import tempfile
 import time
 from urllib.parse import parse_qs, urlsplit
 
 try:
-    from .exporter import export_docx
+    from .exporter import ExportError, export_docx
     from .model_provider import ModelProvider, ProviderNotConfigured
     from .storage import Storage
     from .research_flow import execute as execute_research_flow, new_steps as research_steps
@@ -22,7 +21,7 @@ try:
     from .answer_guard import build_answer_metadata
     from .law_code_manifest import build_law_code_manifest
 except ImportError:
-    from exporter import export_docx
+    from exporter import ExportError, export_docx
     from model_provider import ModelProvider, ProviderNotConfigured
     from storage import Storage
     from research_flow import execute as execute_research_flow, new_steps as research_steps
@@ -153,12 +152,35 @@ class ApiHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
-    def _binary(self, status: int, raw: bytes, content_type: str, filename: str) -> None:
+    def _binary(self, status: int, raw: bytes, content_type: str, filename: str,
+                extra_headers: dict[str, str] | None = None) -> None:
         self.send_response(status)
         self._headers(len(raw), content_type)
         self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
+        for name, value in (extra_headers or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(raw)
+
+    def _export_task(self, task: dict) -> tuple[dict, Path]:
+        record = self.app.storage.create_export_record(task["id"], task.get("case_id"))
+        path = self.app.storage.resolve_export_path(record["relative_path"])
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            result = export_docx(task, path)
+            completed = self.app.storage.finish_export_record(
+                record["id"], status="completed", file_size=path.stat().st_size if path.is_file() else 0,
+                citations_count=int(result.get("citations_count", 0)),
+                warnings=result.get("warnings", []),
+            )
+            return completed or record, path
+        except (OSError, ValueError, TypeError, ExportError) as error:
+            self.app.storage.finish_export_record(record["id"], status="failed", error=str(error))
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
 
     def _body(self, limit: int = 40_000_000) -> dict:
         size = int(self.headers.get("Content-Length", "0"))
@@ -210,7 +232,7 @@ class ApiHandler(BaseHTTPRequestHandler):
                                  "law_code": build_law_code_manifest(),
                                  "provider": {**self.app.provider.status(), "provider_id": self.app.active_provider_id},
                                  "api_version": VERSION,
-                                 "features": ["import", "search", "case_isolation", "research_tasks", "research_flow_s00_s09", "writing_cards", "backup_restore", "official_historical_sources", "case_import", "scholar_mode", "docx_export", "external_material_manifest", "soft_delete", "backup_integrity", "law_code_manifest"]})
+                                 "features": ["import", "search", "case_isolation", "research_tasks", "research_flow_s00_s09", "writing_cards", "backup_restore", "official_historical_sources", "case_import", "scholar_mode", "docx_export", "export_records", "external_material_manifest", "soft_delete", "backup_integrity", "law_code_manifest"]})
                 return
             if route == "/api/law-code/manifest":
                 self._json(200, {"ok": True, "manifest": build_law_code_manifest()})
@@ -262,6 +284,36 @@ class ApiHandler(BaseHTTPRequestHandler):
                 case_ids = [value for value in params.get("case_id", []) if value]
                 self._json_download(self.app.storage.export_backup(include_private=include_private, case_ids=case_ids), "law-workbench-backup.json")
                 return
+            if route == "/api/exports":
+                self._json(200, {"ok": True, "exports": self.app.storage.list_export_records(
+                    params.get("case_id", [None])[0], params.get("task_id", [None])[0],
+                    int(params.get("limit", [100])[0]),
+                )})
+                return
+            if route.startswith("/api/exports/"):
+                export_id = route.removeprefix("/api/exports/")
+                download = export_id.endswith("/download")
+                if download:
+                    export_id = export_id[:-len("/download")].rstrip("/")
+                record = self.app.storage.get_export_record(export_id, params.get("case_id", [None])[0])
+                if not record:
+                    self._json(404, {"ok": False, "error": "export_record_not_found"})
+                    return
+                if not download:
+                    self._json(200, {"ok": True, "export": record})
+                    return
+                if record["status"] != "completed":
+                    self._json(409, {"ok": False, "error": "export_not_completed"})
+                    return
+                path = self.app.storage.resolve_export_path(record["relative_path"])
+                if not path.is_file():
+                    self._json(404, {"ok": False, "error": "export_file_not_found"})
+                    return
+                self._binary(
+                    200, path.read_bytes(), "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    record["filename"], {"X-Export-Record-Id": record["id"]},
+                )
+                return
             if route.startswith("/api/tasks/"):
                 task_id = route.removeprefix("/api/tasks/")
                 selected_case = params.get("case_id", [None])[0]
@@ -271,10 +323,15 @@ class ApiHandler(BaseHTTPRequestHandler):
                     if not task:
                         self._json(404, {"ok": False, "error": "task_not_found"})
                         return
-                    with tempfile.TemporaryDirectory(prefix="workbench-export-") as folder:
-                        path = Path(folder) / "research.docx"
-                        export_docx(task, path)
-                        self._binary(200, path.read_bytes(), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", f"research-{task_id}.docx")
+                    try:
+                        record, path = self._export_task(task)
+                    except (OSError, ValueError, TypeError, ExportError) as error:
+                        self._json(500, {"ok": False, "error": str(error)})
+                        return
+                    self._binary(
+                        200, path.read_bytes(), "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        record["filename"], {"X-Export-Record-Id": record["id"]},
+                    )
                     return
                 task = self.app.storage.get_task(task_id, selected_case)
                 self._json(200 if task else 404, {"ok": True, "task": task} if task else {"ok": False, "error": "task_not_found"})
