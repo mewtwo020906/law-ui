@@ -16,9 +16,9 @@ Open WebUI 集成尚未纳入本基线。后续集成须通过独立的适配层
 | --- | --- |
 | 仓库 | `cross-platform-workbench` |
 | 分支 | `main` |
-| 提交 | `3c55d621e706c96ff4353c27f2854ddb8746b694` |
-| 提交说明 | `feat: add provider key clearing` |
-| 提交时间 | 2026-12-26 18:22:53 +08:00 |
+| 提交 | `1534a6bf7d8e7e8f8dc3c9510e8103c9605aef6b` |
+| 提交说明 | `test: add launcher smoke coverage` |
+| 提交时间 | 2026-12-26 23:18:38 +08:00 |
 | 工作区状态 | 干净，跟踪 `origin/main` |
 | Python | 3.12.7 |
 | python-docx | 1.2.0 |
