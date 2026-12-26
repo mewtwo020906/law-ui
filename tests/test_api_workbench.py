@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 from pathlib import Path
 import sys
@@ -110,6 +111,26 @@ class WorkbenchApiTests(unittest.TestCase):
         status, raw, _ = self.call("GET", f"/api/tasks/{task_id}/export?" + urlencode({"case_id": case_id}))
         self.assertEqual(status, 200)
         self.assertTrue(raw.startswith(b"PK"))
+
+    def test_import_reports_scanned_pdf_ocr_guidance(self) -> None:
+        try:
+            import fitz
+        except ImportError:
+            self.skipTest("requires PyMuPDF to create a scanned PDF fixture")
+        document = fitz.open()
+        document.new_page()
+        raw = document.tobytes()
+        document.close()
+        status, _, payload = self.call("POST", "/api/import", {
+            "files": [{"filename": "scanned.pdf", "content_base64": base64.b64encode(raw).decode("ascii")}],
+            "visibility": "public",
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["counts"], {"imported": 0, "versioned": 0, "duplicate": 0, "failed": 1})
+        self.assertEqual(payload["items"][0]["status"], "failed")
+        self.assertIn("\u6587\u5b57\u5c42", payload["items"][0]["reason"])
+        self.assertIn("OCR", payload["items"][0]["reason"])
+        self.assertEqual(self.httpd.storage.list_documents(), [])
 
     def test_import_returns_per_file_status_and_reason(self) -> None:
         files = [

@@ -78,6 +78,38 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(result["status"], "no_hit")
         self.assertEqual(result["hits"], [])
 
+    def test_scanned_pdf_requires_ocr_and_is_not_stored(self) -> None:
+        try:
+            import fitz
+        except ImportError:
+            self.skipTest("requires PyMuPDF to create a scanned PDF fixture")
+        document = fitz.open()
+        document.new_page()
+        raw = document.tobytes()
+        document.close()
+        with self.assertRaisesRegex(ValueError, "文字层.*OCR"):
+            self.store.import_file("scanned.pdf", raw, visibility="public")
+        self.assertEqual(self.store.list_documents(), [])
+
+    def test_empty_text_reports_a_specific_body_error(self) -> None:
+        with self.assertRaisesRegex(ValueError, "没有可检索的正文"):
+            self.store.import_payload({"filename": "empty.txt", "content": "  \n\t"})
+
+    def test_text_pdf_still_imports_with_page_locator(self) -> None:
+        try:
+            import fitz
+        except ImportError:
+            self.skipTest("requires PyMuPDF to create a text PDF fixture")
+        document = fitz.open()
+        document.new_page().insert_text((72, 72), "TEXT_PDF_LOCATOR_TOKEN")
+        raw = document.tobytes()
+        document.close()
+        imported = self.store.import_file("text.pdf", raw, visibility="public")
+        self.assertEqual(imported["status"], "imported")
+        result = self.store.search("TEXT_PDF_LOCATOR_TOKEN")
+        self.assertEqual(result["status"], "matched")
+        self.assertEqual(result["hits"][0]["page"], 1)
+
     def test_private_tasks_are_scoped_to_the_selected_case(self) -> None:
         task = self.store.create_task("甲案内部问题", case_id=self.private["id"])
         self.assertIsNone(self.store.get_task(task["id"]))

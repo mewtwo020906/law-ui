@@ -1,4 +1,5 @@
 from pathlib import Path
+import base64
 import tempfile
 import sys
 import unittest
@@ -80,6 +81,22 @@ class CaseImportTests(unittest.TestCase):
         self.assertEqual(imported['status'], 'pending')
         self.assertEqual(self.store.list_cases()[0]['id'], 'case_private')
         self.assertEqual(self.store.list_case_records('case_private')[0]['case_id'], 'case_private')
+
+    def test_scanned_pdf_is_rejected_in_case_import(self):
+        try:
+            import fitz
+        except ImportError:
+            self.skipTest('requires PyMuPDF to create a scanned PDF fixture')
+        document = fitz.open()
+        document.new_page()
+        raw = document.tobytes()
+        document.close()
+        with self.assertRaisesRegex(ValueError, '文字层.*OCR'):
+            self.store.import_case_payload({
+                'filename': 'scanned-case.pdf',
+                'content_base64': base64.b64encode(raw).decode('ascii'),
+            })
+        self.assertEqual(self.store.list_case_records(), [])
 
     def test_case_metadata_moves_with_backup(self):
         self.store.import_case_payload({"filename": "case.txt", "content": "标题：可迁移案例\n案号：(2024)京01民终9号\n正文：原文。"})

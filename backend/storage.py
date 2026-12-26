@@ -19,6 +19,10 @@ import uuid
 from typing import Any
 
 
+EMPTY_BODY_ERROR = "文件没有可检索的正文，请检查文件内容"
+PDF_NO_TEXT_ERROR = "PDF 没有文字层，可能是扫描件。当前未执行 OCR，请先进行 OCR 后再导入"
+
+
 def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -122,8 +126,10 @@ def extract_bytes(filename: str, raw: bytes) -> tuple[dict[str, str], str, str]:
                 pages = [(page.extract_text() or "") for page in PdfReader(__import__("io").BytesIO(raw)).pages]
                 text = "\n\n".join(pages)
             except Exception as exc:
-                raise ValueError("PDF 没有可读取的文字层，暂不支持 OCR 导入") from exc
+                raise ValueError(PDF_NO_TEXT_ERROR) from exc
         metadata, body = _plain_metadata(text, filename)
+        if not body.strip():
+            raise ValueError(PDF_NO_TEXT_ERROR)
         metadata["_pages"] = json.dumps(pages, ensure_ascii=False)
         return metadata, body, "pdf"
     raise ValueError(f"不支持的文件格式：{suffix or '未知'}，支持 PDF、DOCX、TXT、MD")
@@ -411,7 +417,7 @@ class Storage:
             parsed.update({k: str(v) for k, v in metadata.items() if v is not None})
         content = content.strip()
         if not content:
-            raise ValueError("文件中没有可检索正文")
+            raise ValueError(PDF_NO_TEXT_ERROR if file_format == "pdf" else EMPTY_BODY_ERROR)
         digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
         existing_version = self.db.execute("""
           SELECT d.id,d.title,v.id AS version_id FROM documents d JOIN document_versions v ON v.document_id=d.id
@@ -1104,6 +1110,8 @@ class Storage:
             try:
                 parsed, text, file_format = extract_bytes(filename, raw)
             except ValueError:
+                if Path(filename).suffix.lower() == ".pdf":
+                    raise
                 text = raw.decode("utf-8-sig", errors="replace")
         source_metadata = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
         parsed.update({key: value for key, value in source_metadata.items() if value is not None})
