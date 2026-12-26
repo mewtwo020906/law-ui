@@ -628,6 +628,45 @@ class BrowserFeatureEndToEndTests(unittest.TestCase):
         self.page.locator("#clearHistoryFilter").click()
         expect(self.page.locator("#history")).to_contain_text(question, timeout=8_000)
 
+    def test_browser_folder_import_and_per_file_results(self) -> None:
+        folder = Path(self.temp.name) / "folder-import"
+        nested = folder / "nested"
+        nested.mkdir(parents=True)
+        (folder / "原文.txt").write_text("标题：文件夹原文\n正文：P002_GOOD_TOKEN", encoding="utf-8")
+        (nested / "重复原文.txt").write_text("标题：文件夹原文\n正文：P002_GOOD_TOKEN", encoding="utf-8")
+        (nested / "第二份.md").write_text("标题：第二份文件夹原文\n正文：P002_SECOND_TOKEN", encoding="utf-8")
+        (folder / "不支持.bin").write_bytes(b"binary placeholder")
+
+        self.page.locator("#folderFiles").set_input_files(str(folder))
+        expect(self.page.locator("#importSelection")).to_contain_text("已选择 4 个文件", timeout=8_000)
+        self.page.locator("#importForm button[type='submit']").click()
+
+        expect(self.page.locator("#importResult")).to_contain_text("导入 2 篇", timeout=8_000)
+        expect(self.page.locator("#importResult")).to_contain_text("重复 1 篇")
+        expect(self.page.locator("#importResult")).to_contain_text("失败 1 篇")
+        rows = self.page.locator("#importItems .import-item")
+        expect(rows).to_have_count(4)
+        expect(self.page.locator("#importItems")).to_contain_text("原文.txt")
+        expect(self.page.locator("#importItems")).to_contain_text("重复原文.txt")
+        expect(self.page.locator("#importItems")).to_contain_text("第二份.md")
+        expect(self.page.locator("#importItems")).to_contain_text("不支持.bin")
+        expect(self.page.locator("#importItems .import-item.success .import-status")).to_have_count(2)
+        expect(self.page.locator("#importItems .import-item.success .import-status").first).to_have_text("新增")
+        expect(self.page.locator("#importItems .import-item.duplicate .import-status")).to_have_count(1)
+        expect(self.page.locator("#importItems .import-item.duplicate .import-status")).to_have_text("重复")
+        expect(self.page.locator("#importItems .import-item.failed .import-status")).to_have_count(1)
+        expect(self.page.locator("#importItems .import-item.failed .import-status")).to_have_text("失败")
+        expect(self.page.locator("#importItems .import-item.failed")).to_contain_text("不支持的文件格式")
+        expect(self.page.locator("#documents")).to_contain_text("文件夹原文", timeout=8_000)
+        expect(self.page.locator("#documents")).to_contain_text("第二份文件夹原文", timeout=8_000)
+
+        self.page.locator("#folderFiles").set_input_files(str(folder))
+        self.page.locator("#importForm button[type='submit']").click()
+        expect(self.page.locator("#importResult")).to_contain_text("导入 0 篇", timeout=8_000)
+        expect(self.page.locator("#importResult")).to_contain_text("重复 3 篇")
+        expect(self.page.locator("#importResult")).to_contain_text("失败 1 篇")
+        expect(self.page.locator("#importItems .import-item.duplicate")).to_have_count(3)
+
     def test_browser_research_flow_and_word_export(self) -> None:
         material = self._write_text_fixture(
             "research-material.txt",

@@ -111,6 +111,21 @@ class WorkbenchApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(raw.startswith(b"PK"))
 
+    def test_import_returns_per_file_status_and_reason(self) -> None:
+        files = [
+            {"filename": "材料目录/原文.txt", "content": "标题：文件夹原文\n正文：P002_GOOD_TOKEN"},
+            {"filename": "材料目录/重复.txt", "content": "标题：文件夹原文\n正文：P002_GOOD_TOKEN"},
+            {"filename": "材料目录/不支持.bin", "content": "binary placeholder"},
+        ]
+        status, _, payload = self.call("POST", "/api/import", {"files": files, "visibility": "public"})
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["counts"], {"imported": 1, "versioned": 0, "duplicate": 1, "failed": 1})
+        results = {item["filename"]: item for item in payload["items"]}
+        self.assertEqual(results["材料目录/原文.txt"]["status"], "imported")
+        self.assertEqual(results["材料目录/重复.txt"]["status"], "duplicate")
+        self.assertEqual(results["材料目录/不支持.bin"]["status"], "failed")
+        self.assertIn("不支持的文件格式", results["材料目录/不支持.bin"]["reason"])
+
     def test_task_history_api_filters_by_keyword_and_creation_date(self) -> None:
         case = self.httpd.storage.create_case("HIS01 API\u6848\u4ef6")
         early = self.httpd.storage.create_task("HIS01 API \u65e9\u671f", case_id=case["id"])

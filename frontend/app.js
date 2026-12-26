@@ -240,15 +240,57 @@ async function previewExternalMaterials() {
     renderExternalManifest(result.materials || [], question);
   } catch (error) { node.textContent = '清单生成失败：' + error.message; }
 }
+function importFileName(file) {
+  return file.webkitRelativePath || file.name;
+}
+function collectImportFiles() {
+  const files = [...$('#files').files, ...$('#folderFiles').files];
+  const unique = new Map();
+  for (const file of files) {
+    const key = `${importFileName(file)}\u0000${file.size}\u0000${file.lastModified}`;
+    if (!unique.has(key)) unique.set(key, file);
+  }
+  return [...unique.values()];
+}
+function updateImportSelection() {
+  const files = collectImportFiles();
+  $('#importSelection').textContent = files.length ? `已选择 ${files.length} 个文件，可合并导入。` : '尚未选择资料。';
+}
 async function readFile(file) {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve) => {
     const reader = new FileReader();
-    reader.onload = () => resolve({ filename: file.name, content_base64: String(reader.result).split(',')[1] });
-    reader.onerror = () => reject(reader.error || new Error('读取文件失败'));
+    const filename = importFileName(file);
+    reader.onload = () => resolve({ filename, content_base64: String(reader.result).split(',')[1] });
+    reader.onerror = () => resolve({ filename, status: 'failed', reason: '读取文件失败' });
     reader.readAsDataURL(file);
   });
 }
+const importStatusLabels = { imported: '新增', versioned: '新版本', duplicate: '重复', pending: '待补', failed: '失败' };
+const importStatusClasses = { imported: 'success', versioned: 'versioned', duplicate: 'duplicate', pending: 'pending', failed: 'failed' };
+function importStatusLabel(status) { return importStatusLabels[status] || status || '未知状态'; }
+function renderImportResults(items) {
+  const node = $('#importItems');
+  if (!items.length) {
+    node.hidden = true;
+    node.innerHTML = '';
+    return;
+  }
+  node.hidden = false;
+  node.innerHTML = items.map((item) => {
+    const status = item.status || 'failed';
+    const detail = [item.title, item.version_no ? `v${item.version_no}` : '', item.reason].filter(Boolean).join(' · ');
+    return `<div class="import-item ${importStatusClasses[status] || 'pending'}">
+      <div class="import-item-head"><strong>${esc(item.filename || '未命名文件')}</strong><span class="import-status">${esc(importStatusLabel(status))}</span></div>
+      ${detail ? `<p class="import-item-detail">${esc(detail)}</p>` : ''}
+    </div>`;
+  }).join('');
+}
+function importSummary(counts) {
+  return `导入 ${counts.imported || 0} 篇，新增版本 ${counts.versioned || 0} 篇，重复 ${counts.duplicate || 0} 篇，待补 ${counts.pending || 0} 篇，失败 ${counts.failed || 0} 篇。`;
+}
 $('#refresh').addEventListener('click', checkHealth);
+$('#files').addEventListener('change', updateImportSelection);
+$('#folderFiles').addEventListener('change', updateImportSelection);
 $('#caseSelect').addEventListener('change', () => { externalManifestQuestion = ''; externalManifestMaterials = []; $('#externalManifest').hidden = true; researchPlanQuestion = ''; researchPlanSteps = []; researchPlanMaterials = []; $('#researchPlan').hidden = true; loadDocuments(); loadCaseRecords(); loadHistory(); loadAudit(); $('#scopeHint').textContent = caseId() ? '当前检索公开资料和本案私人资料' : '当前只检索公开资料'; });
 $('#newCase').addEventListener('click', async () => {
   const name = prompt('案件名称');
@@ -257,18 +299,29 @@ $('#newCase').addEventListener('click', async () => {
 });
 $('#importForm').addEventListener('submit', async (event) => {
   event.preventDefault();
-  const files = [...$('#files').files];
+  const files = collectImportFiles();
   if (!files.length) return alert('请先选择资料');
   const visibility = $('#visibility').value;
   if (visibility === 'private' && !caseId()) return alert('私人资料需要先选择案件');
   const resultNode = $('#importResult');
   resultNode.hidden = false; resultNode.textContent = '正在读取并导入…';
   try {
-    const payload = { files: await Promise.all(files.map(readFile)), case_id: caseId() || null, visibility };
-    const result = await api('/api/import', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
-    resultNode.textContent = `导入 ${result.counts.imported || 0} 篇，新增版本 ${result.counts.versioned || 0} 篇，重复 ${result.counts.duplicate || 0} 篇，失败 ${result.counts.failed || 0} 篇。`;
+    const prepared = await Promise.all(files.map(readFile));
+    const readFailures = prepared.filter(item => item.status === 'failed');
+    const payloadFiles = prepared.filter(item => item.status !== 'failed');
+    let result = { counts: {}, items: [] };
+    if (payloadFiles.length) {
+      result = await api('/api/import', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ files: payloadFiles, case_id: caseId() || null, visibility }) });
+    }
+    const counts = {...result.counts};
+    counts.failed = (counts.failed || 0) + readFailures.length;
+    resultNode.textContent = importSummary(counts);
+    renderImportResults([...readFailures, ...(result.items || [])]);
     await loadDocuments();
-  } catch (error) { resultNode.textContent = '导入失败：' + error.message; }
+  } catch (error) {
+    resultNode.textContent = '导入失败：' + error.message;
+    renderImportResults([]);
+  }
 });
 async function search() {
   const q = $('#searchInput').value.trim();

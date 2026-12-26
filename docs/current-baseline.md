@@ -1,0 +1,135 @@
+# 当前开发基线与验收矩阵
+
+更新时间：2026-12-26
+
+## 1. 基线结论
+
+当前开发基线是 `cross-platform-workbench`。本文件只描述这套项目的当前状态，`605工作台` 暂作历史实现、方法参考和旧版试装资料。
+
+Open WebUI 集成尚未纳入本基线。后续集成须通过独立的适配层接入，并重新验证案件隔离、引用回查、外发确认和 Word 导出。
+
+当前版本未达到正式发布条件。现有自动化测试证明了大量本机功能，真实 macOS、真实供应商、WPS、脱敏案件和现场验收仍需补证。
+
+## 2. 基线身份
+
+| 项目 | 当前值 |
+| --- | --- |
+| 仓库 | `cross-platform-workbench` |
+| 分支 | `main` |
+| 提交 | `3c55d621e706c96ff4353c27f2854ddb8746b694` |
+| 提交说明 | `feat: add provider key clearing` |
+| 提交时间 | 2026-12-26 18:22:53 +08:00 |
+| 工作区状态 | 干净，跟踪 `origin/main` |
+| Python | 3.12.7 |
+| python-docx | 1.2.0 |
+| PyMuPDF | 1.27.2.3 |
+| 测试命令 | `python -m unittest discover -s tests -q` |
+| 最近测试结果 | 120 项，118 项通过，2 项跳过，耗时 107.827 秒 |
+| 浏览器证据 | Windows Chrome 159，Playwright，本地 OpenAI 兼容假服务 |
+
+最近一次测试的完整结果是 `OK (skipped=2)`。两个跳过项分别与 Windows 无法执行 macOS 原生 Chrome 流程和符号链接权限有关。
+
+## 3. 当前架构
+
+```text
+浏览器前端
+  frontend/index.html
+  frontend/app.js
+  frontend/style.css
+        |
+        | 本机 JSON API
+        v
+后端服务
+  backend/server.py
+  backend/storage.py
+  backend/research_flow.py
+  backend/model_provider.py
+  backend/exporter.py
+        |
+        +-- SQLite 资料库
+        +-- 本地资料检索与引用
+        +-- 外部模型适配器
+        +-- Word 导出
+        +-- 备份恢复
+
+平台启动
+  platform/launch.py
+  platform/start_windows.cmd
+  platform/start_macos.command
+```
+
+当前已覆盖的主要能力包括案件和公开资料隔离、PDF/DOCX/TXT/MD 导入、重复和版本处理、自然语言检索、稳定引用、研究计划、外发确认、模型失败保留、历史会话、Word 导出、备份恢复和法律代码只读清单。
+
+## 4. 已知限制和待办
+
+| 编号 | 问题 | 优先级 | 位置 | 处理方式 |
+| --- | --- | --- | --- | --- |
+| GAP-01 | 普通资料导入页面只显示汇总计数，没有逐文件显示状态和原因，也没有文件夹选择入口 | 已完成 | `frontend/index.html`、`frontend/app.js`、`tests/test_browser_e2e.py` | 已支持文件夹选择、相对路径和逐文件结果 |
+| GAP-02 | 启动器只有参数和兼容性测试，缺少真实启动、重复启动和清理进程的 smoke test | P0 | `platform/launch.py`、`tests/test_platform_compat.py` | 增加脚本级启动回归，并在 Windows 实机执行 |
+| GAP-03 | 外发关闭、未确认外发和失败分类已有测试，仍需补无可靠命中时禁止空材料外发的边界 | P0 | `backend/server.py`、`backend/model_provider.py` | 无可靠命中时阻断或要求明确的仅问题外发确认 |
+| GAP-04 | 空文字或扫描 PDF 有时返回通用正文为空，未统一提示没有文字层和未执行 OCR | P0 | `backend/storage.py` | 统一错误状态，禁止创建空资料 |
+| GAP-05 | `counterarguments` 当前固定为空，Word 会回退成需要人工补充 | P0 | `backend/answer_guard.py`、`backend/research_flow.py`、`backend/exporter.py` | 生成结构化反方意见，缺少依据时显示待核 |
+| GAP-06 | Word 每次在临时目录生成，没有 `export_records` 持久化记录 | P1 | `backend/server.py`、`backend/storage.py` | 稳定导出目录和导出记录表 |
+| GAP-07 | 当前资料版本保存抽取正文，原始二进制保存策略尚未决定 | P1 | `backend/storage.py` | 实现原件存储，或在基线文档明确首版只保存规范化正文 |
+| GAP-08 | 当前浏览器证据使用本地假模型，未连接真实供应商 | 发布闸门 | `docs/browser_e2e_evidence.md` | 取得授权后完成一次真实模型闭环 |
+| GAP-09 | macOS 原生 Chrome 流程在 Windows 上跳过 | 发布闸门 | `tests/test_macos_chrome_e2e.py` | 在目标 macOS 执行同一命令 |
+| GAP-10 | WPS 实际排版、脱敏现场案件、换机恢复和 A 到 H 现场验收未完成 | 发布闸门 | `02_项目资料/`、`03_测试与验收/` | 形成现场记录和签收结论 |
+
+### P0-02 已完成
+
+- 资料导入页现在支持单文件和文件夹两种入口。
+- 文件夹导入保留 `webkitRelativePath`，逐项显示相对路径、状态、标题、版本和失败原因。
+- 同一文件在两个入口重复选择时，前端按路径、大小和修改时间去重。
+- 文件读取失败会作为单独的失败项展示，不会掩盖同批次其他文件结果。
+- 后端 `/api/import` 协议未改变，继续使用逐项 `items` 和汇总 `counts`。
+- 新增 API 测试和浏览器测试，覆盖三份文本资料重复导入、一个不支持格式和逐文件状态。
+
+## 5. AC-01 到 AC-12 验收矩阵
+
+状态说明如下。
+
+- **已通过** 表示当前证据覆盖了该 AC 的操作条件。
+- **部分验证** 表示本机或假服务已覆盖，真实环境或某个边界仍缺证。
+- **待验证** 表示当前只有代码或局部测试，尚未完成约定的操作证据。
+
+| AC | 验收范围 | 当前自动化证据 | 当前手工或真实证据 | 状态 | 下一步 |
+| --- | --- | --- | --- | --- | --- |
+| AC-01 | Windows 启动、前后端健康、退出后无残留进程 | `platform/launch.py` 和 `tests/test_platform_compat.py` 覆盖路径、URL 和平台参数 | 尚无真实双击启动和重复实例记录 | 待验证 | 增加启动器 smoke test，执行 `--check --no-browser` 和重复启动测试 |
+| AC-02 | 配置 OpenAI 兼容服务、连接测试、密钥不落盘 | `tests/test_model_provider.py`、`tests/test_api_workbench.py`、浏览器供应商配置测试 | 使用本地确定性假服务，未连接真实供应商 | 部分验证 | 先保留假服务证据，再补真实供应商授权和数据保留确认 |
+| AC-03 | 三份 TXT/MD 批量导入两次，显示新增和重复 | `tests/test_storage.py`、`tests/test_api_workbench.py`、`test_browser_folder_import_and_per_file_results` 覆盖幂等、版本和逐项状态 | Windows Chrome 已验证文件夹批量导入、重复导入和失败文件并行展示 | 已通过 | 后续可补大目录性能和真实用户资料演示 |
+| AC-04 | 文字 PDF 和 DOCX 导入后按独特短语检索，显示页码或段落 | `tests/test_api_workbench.py`、`tests/test_storage.py`、浏览器研究流程测试 | 浏览器证据已验证正文定位和引用回查 | 已通过 | 保留扫描 PDF 作为单独边界测试，不扩大 AC-04 含义 |
+| AC-05 | 对未预置答案的问题进行研究，引用当前材料，未引用内容待核 | `tests/test_answer_guard.py`、`tests/test_browser_e2e.py` 中 AI-05 和研究流程测试 | 使用本地确定性假服务 | 部分验证 | 修复反方结构为空，补复杂问题的事实、法源、分析、反方和待核断言 |
+| AC-06 | 外发关闭时不发送外部请求，本地检索仍可用 | `tests/test_api_workbench.py` 和浏览器研究流程测试覆盖 `external_allowed=false` | 当前证据为本地 HTTP 服务和假模型 | 已通过 | 补无可靠命中时的空材料外发阻断测试 |
+| AC-07 | 甲乙两案隔离，乙案内容不进入甲案回答、外发清单和 Word | `test_browser_case_isolation_for_documents_search_and_research`、外发清单测试 | Windows 本机临时 SQLite 和假服务 | 已通过 | Open WebUI 接入后重跑同样的隔离场景 |
+| AC-08 | 401、429、超时和响应格式错误分类，保留检索且不自动重试 | `tests/test_model_provider.py`、API 测试、浏览器失败测试 | 使用本地假服务模拟故障 | 已通过 | 将无命中和未确认边界纳入同一组安全回归 |
+| AC-09 | 关闭页面后重新打开历史会话，已完成结果可读，未完成状态真实 | 历史筛选、研究流程、恢复和浏览器刷新测试 | 已在 Windows 临时数据库验证 | 已通过 | Open WebUI 采用后确认其会话与后端任务不会重复调用 |
+| AC-10 | 导出可编辑 Word，章节稳定，至少三处引用可回查 | `tests/test_exporter.py`、浏览器研究和 Word 导出测试 | 已用 Python 重新打开 DOCX，未用目标 WPS 实测 | 部分验证 | 完成 WPS 实机检查，并补导出记录持久化 |
+| AC-11 | 备份和恢复资料、会话、引用，校验失败时拒绝覆盖 | `tests/test_backup.py`、浏览器备份恢复和篡改拒绝测试 | 已在第二个本机服务和临时目录验证 | 部分验证 | 重新验证原始文件策略、导出记录和换机恢复 |
+| AC-12 | 法律代码目录只读，文件摘要和修改时间可见且不被修改 | `tests/test_backend.py`、法律代码 manifest 浏览器测试 | Windows 本机已验证，符号链接分支因权限跳过 | 部分验证 | 在有符号链接权限的环境补跑，保留当前跳过原因 |
+
+## 6. 发布闸门
+
+当前版本只有在以下条件全部完成后才可进入正式现场验收。
+
+1. GAP-01 到 GAP-05 已修复并有自动化测试
+2. AC-01 到 AC-08 在 Windows 本机完成复验
+3. AC-09 到 AC-12 的现有证据已补齐限制说明
+4. 目标 macOS 原生 Chrome 测试通过
+5. 真实供应商边界和密钥策略得到确认
+6. 脱敏案件完成一次从导入到 Word 的闭环
+7. WPS 能打开文档并完成至少三处引用抽查
+8. 备份恢复和导出记录在另一目录或另一台机器验证
+9. 现场 A 到 H 验收表填写输入、操作、结果、证据和未通过项
+
+## 7. 第一批执行顺序
+
+1. 固定本文件对应的提交和测试结果
+2. 完善逐文件导入和文件夹导入
+3. 增加启动器 smoke test
+4. 补外发无命中和密钥边界回归
+5. 修复扫描 PDF 的统一提示
+6. 修复反方分析结构
+7. 重新执行 AC-01 到 AC-08
+8. 再开始 Open WebUI 集成试验
+
+Open WebUI 集成应以当前后端 API 为业务边界。它不能替代案件隔离、引用绑定、外发确认和任务状态保存。

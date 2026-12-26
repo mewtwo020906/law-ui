@@ -30,6 +30,22 @@ input, textarea, select { background: #fff; border: 1px solid #cddbd6; border-ra
 input:focus, textarea:focus, select:focus { border-color: #1d806a; outline: 2px solid #b9e4d6; }
 input[type="file"] { padding: 9px; width: 100%; }
 textarea { resize: vertical; width: 100%; }
+.import-inputs { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.import-inputs label { color: #52645d; display: grid; font-size: 13px; gap: 5px; }
+.import-items { display: grid; gap: 7px; margin-top: 14px; }
+.import-item { background: #f7fbf9; border: 1px solid #dcebe5; border-left: 4px solid #1d806a; border-radius: 8px; padding: 9px 11px; }
+.import-item.versioned { border-left-color: #8b6b1d; }
+.import-item.duplicate { border-left-color: #6f7d78; }
+.import-item.pending { background: #fff8e7; border-left-color: #d49d28; }
+.import-item.failed { background: #fff0e5; border-left-color: #bc4b4b; }
+.import-item-head { align-items: center; display: flex; gap: 10px; justify-content: space-between; }
+.import-item-head strong { overflow-wrap: anywhere; }
+.import-status { background: #dff2e8; border-radius: 999px; color: #176b59; flex: 0 0 auto; font-size: 12px; padding: 3px 8px; }
+.import-item.versioned .import-status { background: #fff0c7; color: #7d621d; }
+.import-item.duplicate .import-status { background: #e9efed; color: #53635e; }
+.import-item.pending .import-status { background: #fff0c7; color: #7d621d; }
+.import-item.failed .import-status { background: #f8d9d1; color: #8e2e2e; }
+.import-item-detail { color: #647872; font-size: 13px; margin: 5px 0 0; overflow-wrap: anywhere; }
 .form-row { align-items: center; display: flex; gap: 14px; justify-content: space-between; margin-top: 13px; }
 button, .button-link { background: #1d806a; border: 0; border-radius: 9px; color: white; cursor: pointer; font: inherit; padding: 10px 15px; text-decoration: none; }
 button:hover, .button-link:hover { background: #176b59; }
@@ -96,6 +112,7 @@ footer { color: #75827e; font-size: 13px; margin-top: 24px; }
   .topbar, .toolbar, .form-row { align-items: stretch; flex-direction: column; }
   .compact { min-width: 0; }
   .grid { grid-template-columns: 1fr; }
+  .import-inputs { grid-template-columns: 1fr; }
   .provider-form { grid-template-columns: 1fr; }
   .provider-form input:last-of-type { grid-column: auto; }
   .inline-form { flex-direction: column; }
