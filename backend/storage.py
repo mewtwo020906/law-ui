@@ -154,6 +154,10 @@ class Storage:
         configured_export_dir = os.environ.get("WORKBENCH_EXPORT_DIR")
         self.export_dir = Path(configured_export_dir) if configured_export_dir else self.path.parent / "exports"
         self.export_dir.mkdir(parents=True, exist_ok=True)
+        configured_originals_dir = os.environ.get("WORKBENCH_ORIGINALS_DIR")
+        self.originals_dir_configured = bool(configured_originals_dir)
+        self.originals_dir = Path(configured_originals_dir) if configured_originals_dir else self.path.parent / "originals"
+        self.originals_dir.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         self.db = sqlite3.connect(self.path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
@@ -174,7 +178,8 @@ class Storage:
         CREATE TABLE IF NOT EXISTS document_versions (
           id TEXT PRIMARY KEY, document_id TEXT NOT NULL REFERENCES documents(id), version_no INTEGER NOT NULL,
           content_hash TEXT NOT NULL, filename TEXT NOT NULL, file_format TEXT NOT NULL,
-          content TEXT NOT NULL, imported_at TEXT NOT NULL, deleted_at TEXT, UNIQUE(document_id, version_no),
+          content TEXT NOT NULL, original_path TEXT, original_size INTEGER NOT NULL DEFAULT 0,
+          original_sha256 TEXT, imported_at TEXT NOT NULL, deleted_at TEXT, UNIQUE(document_id, version_no),
           UNIQUE(document_id, content_hash)
         );
         CREATE TABLE IF NOT EXISTS passages (
@@ -197,7 +202,9 @@ class Storage:
         CREATE TABLE IF NOT EXISTS case_records (
           id TEXT PRIMARY KEY, document_id TEXT REFERENCES documents(id), case_id TEXT REFERENCES cases(id),
           title TEXT NOT NULL, case_number TEXT, court TEXT, judgment_date TEXT, source TEXT, url TEXT,
-          body_status TEXT NOT NULL, identity_hash TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+          body_status TEXT NOT NULL, identity_hash TEXT NOT NULL UNIQUE,
+          original_filename TEXT, original_path TEXT, original_size INTEGER NOT NULL DEFAULT 0,
+          original_sha256 TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS case_records_number_idx ON case_records(case_number);
         CREATE INDEX IF NOT EXISTS case_records_date_idx ON case_records(judgment_date);
@@ -258,6 +265,23 @@ class Storage:
             columns = {row[1] for row in self.db.execute(f"PRAGMA table_info({table})").fetchall()}
             if "deleted_at" not in columns:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN deleted_at TEXT")
+        version_columns = {row[1] for row in self.db.execute("PRAGMA table_info(document_versions)").fetchall()}
+        for name, definition in {
+            "original_path": "TEXT",
+            "original_size": "INTEGER NOT NULL DEFAULT 0",
+            "original_sha256": "TEXT",
+        }.items():
+            if name not in version_columns:
+                self.db.execute(f"ALTER TABLE document_versions ADD COLUMN {name} {definition}")
+        case_record_columns = {row[1] for row in self.db.execute("PRAGMA table_info(case_records)").fetchall()}
+        for name, definition in {
+            "original_filename": "TEXT",
+            "original_path": "TEXT",
+            "original_size": "INTEGER NOT NULL DEFAULT 0",
+            "original_sha256": "TEXT",
+        }.items():
+            if name not in case_record_columns:
+                self.db.execute(f"ALTER TABLE case_records ADD COLUMN {name} {definition}")
         self.db.commit()
 
     @_synchronised
@@ -511,6 +535,39 @@ class Storage:
             raise ValueError("导出文件路径无效")
         return path
 
+    @staticmethod
+    def _safe_original_filename(filename: str) -> str:
+        candidate = re.split(r"[\\/]", str(filename or ""))[-1]
+        candidate = re.sub(r"[\x00-\x1f<>:\"|?*]", "_", candidate).strip(" .")
+        return candidate[:240] or "original.bin"
+
+    def resolve_original_path(self, relative_path: str) -> Path:
+        """Resolve a persisted original path while keeping it inside originals_dir."""
+        root = self.originals_dir.resolve()
+        path = (root / relative_path).resolve()
+        if path != root and root not in path.parents:
+            raise ValueError("原始文件路径无效")
+        return path
+
+    def _store_original(self, owner_id: str, filename: str, raw: bytes) -> dict[str, Any] | None:
+        if not raw:
+            return None
+        relative_path = f"{owner_id}/{self._safe_original_filename(filename)}"
+        path = self.resolve_original_path(relative_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary_path = path.with_name(f".{path.name}.{uuid.uuid4().hex}.part")
+        try:
+            temporary_path.write_bytes(raw)
+            os.replace(temporary_path, path)
+        finally:
+            temporary_path.unlink(missing_ok=True)
+        return {
+            "original_filename": str(filename),
+            "original_path": relative_path,
+            "original_size": len(raw),
+            "original_sha256": hashlib.sha256(raw).hexdigest(),
+        }
+
     def _scope(self, case_id: str | None) -> tuple[str, ...]:
         if case_id:
             return (case_id, "public")
@@ -519,6 +576,9 @@ class Storage:
     @_synchronised
     def import_file(self, filename: str, raw: bytes, *, case_id: str | None = None,
                     visibility: str = "public", metadata: dict[str, Any] | None = None) -> dict[str, Any]:
+        if not isinstance(raw, (bytes, bytearray)):
+            raise ValueError("原始文件必须是二进制内容")
+        raw = bytes(raw)
         if visibility not in {"public", "private"}:
             raise ValueError("visibility 必须是 public 或 private")
         if visibility == "private" and not case_id:
@@ -533,12 +593,14 @@ class Storage:
             raise ValueError(PDF_NO_TEXT_ERROR if file_format == "pdf" else EMPTY_BODY_ERROR)
         digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
         existing_version = self.db.execute("""
-          SELECT d.id,d.title,v.id AS version_id FROM documents d JOIN document_versions v ON v.document_id=d.id
+          SELECT d.id,d.title,v.id AS version_id,v.filename,v.original_path,v.original_size,v.original_sha256 FROM documents d JOIN document_versions v ON v.document_id=d.id
           WHERE d.case_id IS ? AND d.visibility=? AND v.content_hash=?
         """, (case_id, visibility, digest)).fetchone()
         if existing_version:
             return {"status": "duplicate", "document_id": existing_version[0], "version_id": existing_version[2],
-                    "title": existing_version[1], "filename": filename, "reason": "内容已导入"}
+                    "title": existing_version[1], "filename": filename, "reason": "内容已导入",
+                    "original_filename": existing_version[3], "original_path": existing_version[4],
+                    "original_size": existing_version[5], "original_sha256": existing_version[6]}
         title = _clean(parsed.get("title"), 300) or Path(filename).stem
         existing = self.db.execute("""
           SELECT id FROM documents WHERE case_id IS ? AND visibility=? AND title=? AND COALESCE(source,'')=COALESCE(?, '')
@@ -549,48 +611,57 @@ class Storage:
         if existing:
             version_no = self.db.execute("SELECT COALESCE(MAX(version_no),0)+1 FROM document_versions WHERE document_id=?", (document_id,)).fetchone()[0]
         version_id = _id("ver")
-        with self.db:
-            if not existing:
-                self.db.execute("""INSERT INTO documents(id,case_id,visibility,title,category,source,url,published_at,effective_date,created_at,updated_at)
-                  VALUES(?,?,?,?,?,?,?,?,?,?,?)""", (document_id, case_id, visibility, title, _clean(parsed.get("category")),
-                  _clean(parsed.get("source")), _clean(parsed.get("url"), 2000), _clean(parsed.get("published_at")),
-                  _clean(parsed.get("effective_date")), now(), now()))
-            else:
-                self.db.execute("UPDATE documents SET updated_at=? WHERE id=?", (now(), document_id))
-            self.db.execute("""INSERT INTO document_versions(id,document_id,version_no,content_hash,filename,file_format,content,imported_at)
-              VALUES(?,?,?,?,?,?,?,?)""", (version_id, document_id, version_no, digest, filename, file_format, content, now()))
-            # PDF extraction retains page text in metadata.  Keep page numbers
-            # on passages so a search hit can be opened at the correct PDF page
-            # instead of falling back to an ambiguous paragraph-only locator.
-            page_texts: list[str] = []
-            if parsed.get("_pages"):
-                try:
-                    candidate_pages = json.loads(parsed["_pages"])
-                    if isinstance(candidate_pages, list):
-                        page_texts = [str(page or "") for page in candidate_pages]
-                except (TypeError, ValueError, json.JSONDecodeError):
-                    page_texts = []
-            ordinal = 0
-            if page_texts:
-                for page_number, page_text in enumerate(page_texts, 1):
-                    for part in re.split(r"\n\s*\n+", page_text):
+        original_info = self._store_original(version_id, filename, raw)
+        try:
+            with self.db:
+                if not existing:
+                    self.db.execute("""INSERT INTO documents(id,case_id,visibility,title,category,source,url,published_at,effective_date,created_at,updated_at)
+                      VALUES(?,?,?,?,?,?,?,?,?,?,?)""", (document_id, case_id, visibility, title, _clean(parsed.get("category")),
+                      _clean(parsed.get("source")), _clean(parsed.get("url"), 2000), _clean(parsed.get("published_at")),
+                      _clean(parsed.get("effective_date")), now(), now()))
+                else:
+                    self.db.execute("UPDATE documents SET updated_at=? WHERE id=?", (now(), document_id))
+                self.db.execute("""INSERT INTO document_versions
+                  (id,document_id,version_no,content_hash,filename,file_format,content,original_path,original_size,original_sha256,imported_at)
+                  VALUES(?,?,?,?,?,?,?,?,?,?,?)""", (version_id, document_id, version_no, digest, filename, file_format, content,
+                  (original_info or {}).get("original_path"), (original_info or {}).get("original_size", 0),
+                  (original_info or {}).get("original_sha256"), now()))
+                # PDF extraction retains page text in metadata.  Keep page numbers
+                # on passages so a search hit can be opened at the correct PDF page
+                # instead of falling back to an ambiguous paragraph-only locator.
+                page_texts: list[str] = []
+                if parsed.get("_pages"):
+                    try:
+                        candidate_pages = json.loads(parsed["_pages"])
+                        if isinstance(candidate_pages, list):
+                            page_texts = [str(page or "") for page in candidate_pages]
+                    except (TypeError, ValueError, json.JSONDecodeError):
+                        page_texts = []
+                ordinal = 0
+                if page_texts:
+                    for page_number, page_text in enumerate(page_texts, 1):
+                        for part in re.split(r"\n\s*\n+", page_text):
+                            text = re.sub(r"\s+", " ", part).strip()
+                            if not text:
+                                continue
+                            ordinal += 1
+                            self.db.execute("INSERT INTO passages(id,version_id,ordinal,page,heading,text) VALUES(?,?,?,?,?,?)",
+                                            (_id("pass"), version_id, ordinal, page_number, None, text))
+                else:
+                    for part in re.split(r"\n\s*\n+", content):
                         text = re.sub(r"\s+", " ", part).strip()
                         if not text:
                             continue
                         ordinal += 1
                         self.db.execute("INSERT INTO passages(id,version_id,ordinal,page,heading,text) VALUES(?,?,?,?,?,?)",
-                                        (_id("pass"), version_id, ordinal, page_number, None, text))
-            else:
-                for part in re.split(r"\n\s*\n+", content):
-                    text = re.sub(r"\s+", " ", part).strip()
-                    if not text:
-                        continue
-                    ordinal += 1
-                    self.db.execute("INSERT INTO passages(id,version_id,ordinal,page,heading,text) VALUES(?,?,?,?,?,?)",
-                                    (_id("pass"), version_id, ordinal, None, None, text))
+                                        (_id("pass"), version_id, ordinal, None, None, text))
+        except Exception:
+            if original_info:
+                self.resolve_original_path(original_info["original_path"]).unlink(missing_ok=True)
+            raise
         return {"status": "imported" if version_no == 1 else "versioned", "document_id": document_id,
                 "version_id": version_id, "version_no": version_no, "title": title, "filename": filename,
-                "format": file_format}
+                "format": file_format, **(original_info or {"original_path": None, "original_size": 0, "original_sha256": None})}
 
     @_synchronised
     def import_payload(self, item: dict[str, Any], *, case_id: str | None = None,
@@ -613,6 +684,7 @@ class Storage:
     def list_documents(self, case_id: str | None = None) -> list[dict[str, Any]]:
         rows = self.db.execute(f"""SELECT d.id,d.case_id,d.visibility,d.title,d.category,d.source,d.url,d.published_at,d.effective_date,
           d.updated_at, v.id AS version_id,v.version_no,v.filename, length(v.content) AS content_length,
+          v.original_path,v.original_size,v.original_sha256,
           (SELECT COUNT(*) FROM document_versions WHERE document_id=d.id AND deleted_at IS NULL) AS version_count
           FROM documents d JOIN document_versions v ON v.document_id=d.id
           WHERE (d.visibility='public' OR (d.visibility='private' AND d.case_id=?))
@@ -623,12 +695,46 @@ class Storage:
         for row in rows:
             item = dict(row)
             item["versions"] = [dict(version) for version in self.db.execute(
-                "SELECT id,version_no,filename,imported_at FROM document_versions "
+                "SELECT id,version_no,filename,original_path,original_size,original_sha256,imported_at FROM document_versions "
                 "WHERE document_id=? AND deleted_at IS NULL ORDER BY version_no DESC",
                 (item["id"],),
             ).fetchall()]
             documents.append(item)
         return documents
+
+    @_synchronised
+    def get_document_original(self, document_id: str, version_id: str,
+                              case_id: str | None = None) -> dict[str, Any] | None:
+        scope = "d.visibility='public'" if not case_id else "(d.visibility='public' OR (d.visibility='private' AND d.case_id=?))"
+        params: list[Any] = [case_id] if case_id else []
+        params.extend([_clean(document_id, 120) or "", _clean(version_id, 120) or ""])
+        row = self.db.execute(
+            f"""SELECT d.id AS document_id,d.case_id,d.visibility,v.id AS version_id,v.filename,v.file_format,
+                       v.original_path,v.original_size,v.original_sha256
+                FROM documents d JOIN document_versions v ON v.document_id=d.id
+               WHERE {scope} AND d.deleted_at IS NULL AND v.deleted_at IS NULL
+                 AND d.id=? AND v.id=?""", params).fetchone()
+        return dict(row) if row else None
+
+    @_synchronised
+    def get_case_record_original(self, record_id: str, case_id: str | None = None) -> dict[str, Any] | None:
+        if case_id:
+            row = self.db.execute(
+                """SELECT r.* FROM case_records r LEFT JOIN documents d ON d.id=r.document_id
+                   WHERE r.id=? AND d.deleted_at IS NULL AND
+                     ((d.id IS NULL AND (r.case_id IS NULL OR r.case_id=?))
+                      OR d.visibility='public'
+                      OR (d.visibility='private' AND (r.case_id=? OR d.case_id=?)))""",
+                (_clean(record_id, 120) or "", case_id, case_id, case_id),
+            ).fetchone()
+        else:
+            row = self.db.execute(
+                """SELECT r.* FROM case_records r LEFT JOIN documents d ON d.id=r.document_id
+                   WHERE r.id=? AND d.deleted_at IS NULL AND
+                     ((d.id IS NULL AND r.case_id IS NULL) OR d.visibility='public')""",
+                (_clean(record_id, 120) or "",),
+            ).fetchone()
+        return dict(row) if row else None
 
     @_synchronised
     def search(self, query: str, *, case_id: str | None = None, limit: int = 10) -> dict[str, Any]:
@@ -1003,7 +1109,10 @@ class Storage:
                   "cases": exported_cases, "documents": documents, "case_records": case_records,
                   "cards": cards, "law_versions": law_versions, "scholar_books": scholar_books,
                   "scholar_passages": scholar_passages, "tasks": tasks,
-                  "provider_configs": provider_configs, "contains_secrets": False}
+                  "provider_configs": provider_configs, "contains_secrets": False,
+                  "originals": {"directory": self.originals_dir.name or "originals",
+                                "directory_configured": self.originals_dir_configured,
+                                "binary_included": False}}
         backup["integrity"] = {"algorithm": "sha256", "digest": _backup_digest(backup)}
         return backup
 
@@ -1080,12 +1189,16 @@ class Storage:
                         continue
                     if hashlib.sha256(content.encode("utf-8")).hexdigest() != content_hash:
                         raise ValueError(f"备份正文校验失败：{document_id}")
+                    original_path = _clean(raw_version.get("original_path"), 500)
+                    if original_path:
+                        self.resolve_original_path(original_path)
                     before_version = self.db.execute("SELECT 1 FROM document_versions WHERE id=?", (version_id,)).fetchone()
                     self.db.execute("""INSERT OR IGNORE INTO document_versions
-                        (id,document_id,version_no,content_hash,filename,file_format,content,imported_at)
-                        VALUES(?,?,?,?,?,?,?,?)""", (version_id, document_id, int(raw_version.get("version_no", 1)),
+                        (id,document_id,version_no,content_hash,filename,file_format,content,original_path,original_size,original_sha256,imported_at)
+                        VALUES(?,?,?,?,?,?,?,?,?,?,?)""", (version_id, document_id, int(raw_version.get("version_no", 1)),
                         content_hash, _clean(raw_version.get("filename"), 240) or "restore.txt",
-                        _clean(raw_version.get("file_format"), 20) or "txt", content,
+                        _clean(raw_version.get("file_format"), 20) or "txt", content, original_path,
+                        max(0, int(raw_version.get("original_size", 0) or 0)), _clean(raw_version.get("original_sha256"), 64),
                         _clean(raw_version.get("imported_at"), 80) or now()))
                     counts["versions_added"] += int(before_version is None)
                     for raw_passage in raw_version.get("passages", []):
@@ -1110,13 +1223,18 @@ class Storage:
                         counts["private_skipped"] += 1
                     continue
                 before = self.db.execute("SELECT 1 FROM case_records WHERE id=?", (record_id,)).fetchone()
+                original_path = _clean(raw_record.get("original_path"), 500)
+                if original_path:
+                    self.resolve_original_path(original_path)
                 self.db.execute("""INSERT OR IGNORE INTO case_records
-                    (id,document_id,case_id,title,case_number,court,judgment_date,source,url,body_status,identity_hash,created_at,updated_at)
-                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""", (record_id, _clean(raw_record.get("document_id"), 100), case_id,
+                    (id,document_id,case_id,title,case_number,court,judgment_date,source,url,body_status,identity_hash,original_filename,original_path,original_size,original_sha256,created_at,updated_at)
+                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", (record_id, _clean(raw_record.get("document_id"), 100), case_id,
                     _clean(raw_record.get("title"), 300) or "未命名案例", _clean(raw_record.get("case_number"), 160),
                     _clean(raw_record.get("court"), 200), _clean(raw_record.get("judgment_date"), 40),
                     _clean(raw_record.get("source"), 500), _clean(raw_record.get("url"), 2000),
                     _clean(raw_record.get("body_status"), 20) or "pending", _clean(raw_record.get("identity_hash"), 100) or record_id,
+                    _clean(raw_record.get("original_filename"), 240), original_path,
+                    max(0, int(raw_record.get("original_size", 0) or 0)), _clean(raw_record.get("original_sha256"), 64),
                     _clean(raw_record.get("created_at"), 80) or now(), _clean(raw_record.get("updated_at"), 80) or now()))
                 counts["case_records_added"] = counts.get("case_records_added", 0) + int(before is None)
 
@@ -1319,9 +1437,26 @@ class Storage:
         body_hash = hashlib.sha256(body.encode("utf-8")).hexdigest() if body else "pending"
         identity = json.dumps([case_id, visibility, metadata.get("title"), metadata.get("case_number"), metadata.get("court"), metadata.get("judgment_date"), metadata.get("url"), body_hash, metadata.get("body_status")], ensure_ascii=False, sort_keys=True)
         identity_hash = hashlib.sha256(identity.encode("utf-8")).hexdigest()
-        existing = self.db.execute("SELECT id,document_id FROM case_records WHERE identity_hash=?", (identity_hash,)).fetchone()
+        existing = self.db.execute("SELECT id,document_id,original_filename,original_path,original_size,original_sha256 FROM case_records WHERE identity_hash=?", (identity_hash,)).fetchone()
         if existing:
-            return {"status": "duplicate", "case_record_id": existing[0], "document_id": existing[1], "title": metadata["title"], "filename": filename, "body_status": metadata["body_status"]}
+            original_info = {
+                "original_filename": existing[2], "original_path": existing[3],
+                "original_size": existing[4], "original_sha256": existing[5],
+            }
+            if raw and not existing[3]:
+                original_info = self._store_original(existing[0], filename, raw) or original_info
+                try:
+                    with self.db:
+                        self.db.execute(
+                            "UPDATE case_records SET original_filename=?,original_path=?,original_size=?,original_sha256=?,updated_at=? WHERE id=?",
+                            (original_info.get("original_filename"), original_info.get("original_path"),
+                             original_info.get("original_size", 0), original_info.get("original_sha256"), now(), existing[0]),
+                        )
+                except Exception:
+                    if original_info.get("original_path"):
+                        self.resolve_original_path(original_info["original_path"]).unlink(missing_ok=True)
+                    raise
+            return {"status": "duplicate", "case_record_id": existing[0], "document_id": existing[1], "title": metadata["title"], "filename": filename, "body_status": metadata["body_status"], **original_info}
         natural = self.db.execute("""SELECT id,document_id FROM case_records
             WHERE COALESCE(case_id,'')=COALESCE(?, '') AND COALESCE(case_number,'')=COALESCE(?, '')
               AND COALESCE(court,'')=COALESCE(?, '') AND title=? ORDER BY updated_at DESC LIMIT 1""",
@@ -1329,8 +1464,17 @@ class Storage:
         document_id = None
         import_result: dict[str, Any] | None = None
         preserved_document_id = None
+        record_id = natural[0] if natural else _id("case_record")
+        original_info: dict[str, Any] | None = None
+        input_original_info: dict[str, Any] | None = None
+        stored_original_paths: set[str] = set()
         if natural:
-            current_record = self.db.execute("SELECT document_id,body_status FROM case_records WHERE id=?", (natural[0],)).fetchone()
+            current_record = self.db.execute("SELECT document_id,body_status,original_filename,original_path,original_size,original_sha256 FROM case_records WHERE id=?", (natural[0],)).fetchone()
+            if current_record and current_record[2]:
+                original_info = {
+                    "original_filename": current_record[2], "original_path": current_record[3],
+                    "original_size": current_record[4], "original_sha256": current_record[5],
+                }
             if current_record and current_record[0] and current_record[1] == "full" and metadata["body_status"] in {"pending", "summary"}:
                 # A later link or summary cannot replace an already imported
                 # full text. Keep the record searchable from the full source.
@@ -1342,41 +1486,65 @@ class Storage:
             # API callers may provide a structured metadata summary without a
             # physical file.  Store that text as a TXT version while retaining
             # the original filename as the case source metadata.
-            if not import_raw and Path(import_filename).suffix.lower() not in {".pdf", ".docx", ".txt", ".md", ".markdown", ""}:
+            if Path(import_filename).suffix.lower() not in {".pdf", ".docx", ".txt", ".md", ".markdown", ""}:
                 import_filename, import_raw = f"{Path(import_filename).stem or 'case'}.txt", body.encode("utf-8")
+            if raw and Path(filename).suffix.lower() not in {".pdf", ".docx", ".txt", ".md", ".markdown", ""}:
+                original_owner_id = record_id if original_info is None else f"{record_id}_{uuid.uuid4().hex}"
+                input_original_info = self._store_original(original_owner_id, filename, raw)
+                if input_original_info:
+                    stored_original_paths.add(input_original_info["original_path"])
             import_result = self.import_file(import_filename, import_raw, case_id=case_id, visibility=visibility, metadata={
                 "title": metadata["title"], "category": "裁判", "source": metadata.get("source"),
                 "url": metadata.get("url"), "published_at": metadata.get("judgment_date")})
             document_id = import_result.get("document_id")
+            original_info = input_original_info or {key: import_result.get(key) for key in ("original_filename", "original_path", "original_size", "original_sha256")}
+        if raw and original_info is None:
+            original_info = self._store_original(record_id, filename, raw)
+            if original_info:
+                stored_original_paths.add(original_info["original_path"])
         timestamp = now()
-        record_id = natural[0] if natural else _id("case_record")
-        with self.db:
-            if natural:
-                # A metadata-only link or a summary update must not discard a
-                # previously imported full-text document.  Retain the most
-                # complete body available for this natural case identity.
-                current = self.db.execute("SELECT document_id,body_status FROM case_records WHERE id=?", (record_id,)).fetchone()
-                if current and current[0] and metadata["body_status"] == "pending":
-                    document_id = current[0]
-                    metadata["body_status"] = current[1] or "full"
-                elif current and current[1] == "full" and metadata["body_status"] == "summary":
-                    document_id = current[0]
-                    metadata["body_status"] = "full"
-                self.db.execute("""UPDATE case_records SET document_id=?,title=?,case_number=?,court=?,judgment_date=?,source=?,url=?,body_status=?,identity_hash=?,updated_at=? WHERE id=?""",
-                                (document_id, metadata["title"], metadata.get("case_number"), metadata.get("court"), metadata.get("judgment_date"), metadata.get("source"), metadata.get("url"), metadata["body_status"], identity_hash, timestamp, record_id))
-            else:
-                self.db.execute("""INSERT INTO case_records(id,document_id,case_id,title,case_number,court,judgment_date,source,url,body_status,identity_hash,created_at,updated_at)
-                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""", (record_id, document_id, case_id, metadata["title"], metadata.get("case_number"), metadata.get("court"), metadata.get("judgment_date"), metadata.get("source"), metadata.get("url"), metadata["body_status"], identity_hash, timestamp, timestamp))
+        try:
+            with self.db:
+                if natural:
+                    # A metadata-only link or a summary update must not discard a
+                    # previously imported full-text document.  Retain the most
+                    # complete body available for this natural case identity.
+                    current = self.db.execute("SELECT document_id,body_status FROM case_records WHERE id=?", (record_id,)).fetchone()
+                    if current and current[0] and metadata["body_status"] == "pending":
+                        document_id = current[0]
+                        metadata["body_status"] = current[1] or "full"
+                    elif current and current[1] == "full" and metadata["body_status"] == "summary":
+                        document_id = current[0]
+                        metadata["body_status"] = "full"
+                    self.db.execute("""UPDATE case_records SET document_id=?,title=?,case_number=?,court=?,judgment_date=?,source=?,url=?,body_status=?,identity_hash=?,original_filename=?,original_path=?,original_size=?,original_sha256=?,updated_at=? WHERE id=?""",
+                                    (document_id, metadata["title"], metadata.get("case_number"), metadata.get("court"), metadata.get("judgment_date"), metadata.get("source"), metadata.get("url"), metadata["body_status"], identity_hash,
+                                     (original_info or {}).get("original_filename"), (original_info or {}).get("original_path"), (original_info or {}).get("original_size", 0), (original_info or {}).get("original_sha256"), timestamp, record_id))
+                else:
+                    self.db.execute("""INSERT INTO case_records(id,document_id,case_id,title,case_number,court,judgment_date,source,url,body_status,identity_hash,original_filename,original_path,original_size,original_sha256,created_at,updated_at)
+                        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", (record_id, document_id, case_id, metadata["title"], metadata.get("case_number"), metadata.get("court"), metadata.get("judgment_date"), metadata.get("source"), metadata.get("url"), metadata["body_status"], identity_hash,
+                        (original_info or {}).get("original_filename"), (original_info or {}).get("original_path"), (original_info or {}).get("original_size", 0), (original_info or {}).get("original_sha256"), timestamp, timestamp))
+        except Exception:
+            for relative_path in stored_original_paths:
+                self.resolve_original_path(relative_path).unlink(missing_ok=True)
+            raise
         status = "pending" if metadata["body_status"] == "pending" else (import_result or {}).get("status", "imported")
         return {"status": status, "case_record_id": record_id, "document_id": document_id, "title": metadata["title"],
                 "case_number": metadata.get("case_number"), "court": metadata.get("court"), "judgment_date": metadata.get("judgment_date"),
-                "source": metadata.get("source"), "url": metadata.get("url"), "body_status": metadata["body_status"], "filename": filename}
+                "source": metadata.get("source"), "url": metadata.get("url"), "body_status": metadata["body_status"], "filename": filename,
+                **(original_info or {"original_filename": None, "original_path": None, "original_size": 0, "original_sha256": None})}
 
     @_synchronised
     def list_case_records(self, case_id: str | None = None) -> list[dict[str, Any]]:
         if case_id:
-            rows = self.db.execute("SELECT r.* FROM case_records r LEFT JOIN documents d ON d.id=r.document_id WHERE d.deleted_at IS NULL AND (r.case_id IS NULL OR r.case_id=?) ORDER BY r.updated_at DESC", (case_id,)).fetchall()
+            rows = self.db.execute("""SELECT r.* FROM case_records r LEFT JOIN documents d ON d.id=r.document_id
+                WHERE d.deleted_at IS NULL AND
+                  ((d.id IS NULL AND (r.case_id IS NULL OR r.case_id=?))
+                   OR d.visibility='public'
+                   OR (d.visibility='private' AND (r.case_id=? OR d.case_id=?)))
+                ORDER BY r.updated_at DESC""", (case_id, case_id, case_id)).fetchall()
         else:
-            rows = self.db.execute("SELECT r.* FROM case_records r LEFT JOIN documents d ON d.id=r.document_id WHERE d.deleted_at IS NULL AND r.case_id IS NULL ORDER BY r.updated_at DESC").fetchall()
+            rows = self.db.execute("""SELECT r.* FROM case_records r LEFT JOIN documents d ON d.id=r.document_id
+                WHERE d.deleted_at IS NULL AND ((d.id IS NULL AND r.case_id IS NULL) OR d.visibility='public')
+                ORDER BY r.updated_at DESC""").fetchall()
         return [dict(row) for row in rows]
 

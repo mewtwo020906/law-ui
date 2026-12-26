@@ -101,6 +101,21 @@ class WorkbenchApiTests(unittest.TestCase):
         })
         self.assertEqual(status, 200)
         self.assertEqual(payload["counts"]["imported"], 1)
+        status, _, documents = self.call("GET", "/api/documents?" + urlencode({"case_id": case_id}))
+        self.assertEqual(status, 200)
+        document = documents["documents"][0]
+        version = document["versions"][0]
+        self.assertGreater(version["original_size"], 0)
+        status, raw, _ = self.call("GET", f"/api/documents/{document['id']}/versions/{version['id']}/original?" + urlencode({"case_id": case_id}))
+        self.assertEqual(status, 200)
+        self.assertIn("标题：解除通知".encode("utf-8"), raw)
+        original_path = self.httpd.storage.resolve_original_path(version["original_path"])
+        original_path.write_bytes(raw + b"tampered")
+        status, _, integrity_error = self.call("GET", f"/api/documents/{document['id']}/versions/{version['id']}/original?" + urlencode({"case_id": case_id}))
+        self.assertEqual(status, 409)
+        self.assertEqual(integrity_error["error"], "original_integrity_failed")
+        status, _, _ = self.call("GET", f"/api/documents/{document['id']}/versions/{version['id']}/original")
+        self.assertEqual(status, 404)
         status, _, payload = self.call("GET", "/api/search?" + urlencode({"q": "解除合同", "case_id": case_id}))
         self.assertEqual(status, 200)
         self.assertEqual(payload["status"], "matched")
@@ -125,6 +140,7 @@ class WorkbenchApiTests(unittest.TestCase):
         status, _, info = self.call("GET", "/api/info")
         self.assertEqual(status, 200)
         self.assertIn("export_records", info["features"])
+        self.assertIn("original_file_storage", info["features"])
 
     def test_export_failure_keeps_failed_record(self) -> None:
         task = self.httpd.storage.create_task("导出失败记录")
@@ -519,6 +535,24 @@ class WorkbenchApiTests(unittest.TestCase):
         status, _, payload = self.call("GET", "/api/case-records")
         self.assertEqual(status, 200)
         self.assertEqual(len(payload["records"]), 2)
+        public_record_id = next(item for item in payload["records"] if item["title"] == "案例一")["id"]
+        status, raw, _ = self.call("GET", f"/api/case-records/{public_record_id}/original")
+        self.assertEqual(status, 200)
+        self.assertIn("标题：案例一".encode("utf-8"), raw)
+        status, _, private_case = self.call("POST", "/api/cases", {"name": "原件私案"})
+        self.assertEqual(status, 201)
+        private_case_id = private_case["case"]["id"]
+        status, _, payload = self.call("POST", "/api/case-records/import", {
+            "case_id": private_case_id, "visibility": "private",
+            "files": [{"filename": "private-case.txt", "content": "标题：私人原件案例\n正文：私人原件内容。"}],
+        })
+        self.assertEqual(status, 200)
+        private_record_id = payload["items"][0]["case_record_id"]
+        status, _, _ = self.call("GET", f"/api/case-records/{private_record_id}/original")
+        self.assertEqual(status, 404)
+        status, raw, _ = self.call("GET", f"/api/case-records/{private_record_id}/original?" + urlencode({"case_id": private_case_id}))
+        self.assertEqual(status, 200)
+        self.assertIn("私人原件内容".encode("utf-8"), raw)
 
     def test_official_historical_source_routes(self) -> None:
         status, _, response = self.call("GET", "/api/law-sources?law_name=%E5%85%AC%E5%8F%B8%E6%B3%95&on_date=2024-06-28&article=%E7%AC%AC%E4%BA%8C%E5%8D%81%E5%85%AB%E6%9D%A1")

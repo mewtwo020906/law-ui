@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import tempfile
+import base64
+import hashlib
 from pathlib import Path
 import sys
 import threading
@@ -109,6 +111,36 @@ class StorageTests(unittest.TestCase):
         result = self.store.search("TEXT_PDF_LOCATOR_TOKEN")
         self.assertEqual(result["status"], "matched")
         self.assertEqual(result["hits"][0]["page"], 1)
+
+    def test_original_bytes_are_saved_with_metadata_and_survive_reopen(self) -> None:
+        raw = "标题：原件保存\n正文：原始字节需要保留。".encode("utf-8")
+        imported = self.store.import_file("材料目录/原件.txt", raw, visibility="public")
+        self.assertEqual(imported["original_size"], len(raw))
+        self.assertEqual(imported["original_sha256"], hashlib.sha256(raw).hexdigest())
+        original_path = self.store.resolve_original_path(imported["original_path"])
+        self.assertEqual(original_path.read_bytes(), raw)
+        document = self.store.list_documents()[0]
+        self.assertEqual(document["original_path"], imported["original_path"])
+        self.assertEqual(document["versions"][0]["original_sha256"], imported["original_sha256"])
+        database_path = self.store.path
+        self.store.close()
+        self.store = Storage(database_path)
+        reopened = self.store.get_document_original(imported["document_id"], imported["version_id"])
+        self.assertEqual(self.store.resolve_original_path(reopened["original_path"]).read_bytes(), raw)
+        with self.assertRaisesRegex(ValueError, "原始文件路径无效"):
+            self.store.resolve_original_path("../outside.txt")
+
+    def test_pending_case_with_raw_bytes_keeps_original_sidecar(self) -> None:
+        raw = b" \n\t"
+        imported = self.store.import_case_payload({
+            "filename": "待补.bin", "content_base64": base64.b64encode(raw).decode("ascii"),
+            "metadata": {"title": "带原件的待补案例"},
+        })
+        self.assertEqual(imported["status"], "pending")
+        self.assertEqual(imported["original_size"], len(raw))
+        self.assertEqual(self.store.resolve_original_path(imported["original_path"]).read_bytes(), raw)
+        record = self.store.list_case_records()[0]
+        self.assertEqual(record["original_sha256"], hashlib.sha256(raw).hexdigest())
 
     def test_export_records_persist_status_and_case_scope(self) -> None:
         task = self.store.create_task("export record task", case_id=self.private["id"])

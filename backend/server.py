@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import mimetypes
 import platform as host_platform
 from pathlib import Path
 import sys
 import time
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 try:
     from .exporter import ExportError, export_docx
@@ -156,7 +158,10 @@ class ApiHandler(BaseHTTPRequestHandler):
                 extra_headers: dict[str, str] | None = None) -> None:
         self.send_response(status)
         self._headers(len(raw), content_type)
-        self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
+        ascii_filename = filename.encode("ascii", errors="ignore").decode("ascii").replace('"', "_").replace("\r", "_").replace("\n", "_").strip()
+        if not ascii_filename or ascii_filename.startswith(".") or ascii_filename in {".", ".."}:
+            ascii_filename = f"download{Path(filename).suffix}"
+        self.send_header("Content-Disposition", f"attachment; filename=\"{ascii_filename}\"; filename*=UTF-8''{quote(filename, safe='')}")
         for name, value in (extra_headers or {}).items():
             self.send_header(name, value)
         self.end_headers()
@@ -181,6 +186,28 @@ class ApiHandler(BaseHTTPRequestHandler):
             except OSError:
                 pass
             raise
+
+    def _send_original(self, record: dict | None) -> None:
+        if not record:
+            self._json(404, {"ok": False, "error": "original_not_found"})
+            return
+        if not record.get("original_path"):
+            self._json(404, {"ok": False, "error": "original_not_available"})
+            return
+        path = self.app.storage.resolve_original_path(record["original_path"])
+        if not path.is_file():
+            self._json(404, {"ok": False, "error": "original_file_not_found"})
+            return
+        raw = path.read_bytes()
+        expected_size = int(record.get("original_size") or 0)
+        expected_sha256 = record.get("original_sha256")
+        if (expected_size and len(raw) != expected_size) or (
+                expected_sha256 and hashlib.sha256(raw).hexdigest() != expected_sha256):
+            self._json(409, {"ok": False, "error": "original_integrity_failed"})
+            return
+        filename = record.get("filename") or record.get("original_filename") or path.name
+        content_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+        self._binary(200, raw, content_type, filename)
 
     def _body(self, limit: int = 40_000_000) -> dict:
         size = int(self.headers.get("Content-Length", "0"))
@@ -232,7 +259,7 @@ class ApiHandler(BaseHTTPRequestHandler):
                                  "law_code": build_law_code_manifest(),
                                  "provider": {**self.app.provider.status(), "provider_id": self.app.active_provider_id},
                                  "api_version": VERSION,
-                                 "features": ["import", "search", "case_isolation", "research_tasks", "research_flow_s00_s09", "writing_cards", "backup_restore", "official_historical_sources", "case_import", "scholar_mode", "docx_export", "export_records", "external_material_manifest", "soft_delete", "backup_integrity", "law_code_manifest"]})
+                                 "features": ["import", "search", "case_isolation", "research_tasks", "research_flow_s00_s09", "writing_cards", "backup_restore", "official_historical_sources", "case_import", "scholar_mode", "docx_export", "export_records", "original_file_storage", "external_material_manifest", "soft_delete", "backup_integrity", "law_code_manifest"]})
                 return
             if route == "/api/law-code/manifest":
                 self._json(200, {"ok": True, "manifest": build_law_code_manifest()})
@@ -260,6 +287,18 @@ class ApiHandler(BaseHTTPRequestHandler):
                 return
             if route == "/api/case-records":
                 self._json(200, {"ok": True, "records": self.app.storage.list_case_records(params.get("case_id", [None])[0])})
+                return
+            if route.startswith("/api/case-records/") and route.endswith("/original"):
+                record_id = route.removeprefix("/api/case-records/")[:-len("/original")].rstrip("/")
+                self._send_original(self.app.storage.get_case_record_original(record_id, params.get("case_id", [None])[0]))
+                return
+            if route.startswith("/api/documents/") and route.endswith("/original"):
+                parts = route.split("/")
+                if len(parts) != 7 or parts[4] != "versions":
+                    self._json(404, {"ok": False, "error": "original_not_found"})
+                    return
+                self._send_original(self.app.storage.get_document_original(
+                    parts[3], parts[5], params.get("case_id", [None])[0]))
                 return
             if route == "/api/search":
                 query = params.get("q", params.get("query", [""]))[0]

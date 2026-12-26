@@ -24,7 +24,7 @@ Open WebUI 集成尚未纳入本基线。后续集成须通过独立的适配层
 | python-docx | 1.2.0 |
 | PyMuPDF | 1.27.2.3 |
 | 测试命令 | `python -m unittest discover -s tests -q` |
-| 最近测试结果 | 135 项，133 项通过，2 项跳过，耗时 114.030 秒 |
+| 最近测试结果 | 137 项，135 项通过，2 项跳过，耗时 114.388 秒 |
 | 浏览器证据 | Windows Chrome 159，Playwright，本地 OpenAI 兼容假服务 |
 
 最近一次测试的完整结果是 `OK (skipped=2)`。两个跳过项分别与 Windows 无法执行 macOS 原生 Chrome 流程和符号链接权限有关。
@@ -47,6 +47,7 @@ Open WebUI 集成尚未纳入本基线。后续集成须通过独立的适配层
   backend/exporter.py
         |
         +-- SQLite 资料库
+        +-- 原始文件目录 originals
         +-- 本地资料检索与引用
         +-- 外部模型适配器
         +-- Word 导出
@@ -70,7 +71,7 @@ Open WebUI 集成尚未纳入本基线。后续集成须通过独立的适配层
 | GAP-04 | 空文字或扫描 PDF 有时返回通用正文为空，未统一提示没有文字层和未执行 OCR | 已完成 | `backend/storage.py`、`tests/test_storage.py`、`tests/test_case_import.py` | 区分普通空正文和扫描 PDF，统一返回明确提示并禁止创建空资料 |
 | GAP-05 | `counterarguments` 当前固定为空，Word 会回退成需要人工补充 | 已完成 | `backend/answer_guard.py`、`backend/exporter.py`、`tests/test_answer_guard.py`、`tests/test_exporter.py` | 生成带状态、引用 ID、依据类型和待核原因的结构化反方核查项，并写入 Word |
 | GAP-06 | Word 每次在临时目录生成，没有 `export_records` 持久化记录 | 已完成 | `backend/server.py`、`backend/storage.py`、`tests/test_storage.py`、`tests/test_api_workbench.py` | 使用稳定导出目录和导出记录表，支持查询与下载 |
-| GAP-07 | 当前资料版本保存抽取正文，原始二进制保存策略尚未决定 | P1 | `backend/storage.py` | 实现原件存储，或在基线文档明确首版只保存规范化正文 |
+| GAP-07 | 当前资料版本保存抽取正文，原始二进制保存策略尚未决定 | 已完成 | `backend/storage.py`、`backend/server.py`、`tests/test_storage.py`、`tests/test_case_import.py`、`tests/test_api_workbench.py`、`tests/test_backup.py` | 原始字节保存到稳定 `originals` 目录，SQLite 保存相对路径、大小和 SHA-256，支持原件下载和路径隔离 |
 | GAP-08 | 当前浏览器证据使用本地假模型，未连接真实供应商 | 发布闸门 | `docs/browser_e2e_evidence.md` | 取得授权后完成一次真实模型闭环 |
 | GAP-09 | macOS 原生 Chrome 流程在 Windows 上跳过 | 发布闸门 | `tests/test_macos_chrome_e2e.py` | 在目标 macOS 执行同一命令 |
 | GAP-10 | WPS 实际排版、脱敏现场案件、换机恢复和 A 到 H 现场验收未完成 | 发布闸门 | `02_项目资料/`、`03_测试与验收/` | 形成现场记录和签收结论 |
@@ -113,6 +114,16 @@ Open WebUI 集成尚未纳入本基线。后续集成须通过独立的适配层
 - 新增 `/api/exports` 查询和单条记录下载接口，查询遵循公开资料和当前案件隔离规则。
 - 当前备份接口仍不携带导出二进制文件，换机恢复导出文件和记录的验证保留在 AC-11 发布闸门。
 
+### P1-02 已完成
+
+- 普通资料的原始 TXT、MD、DOCX 和 PDF 字节保存到数据库同级 `originals` 目录，目录可通过 `WORKBENCH_ORIGINALS_DIR` 配置。
+- `document_versions` 和 `case_records` 保存原件相对路径、原件大小和 SHA-256，不把原始二进制塞入 SQLite 或 JSON 备份。
+- 原件写入使用临时文件后原子替换，路径解析会阻止 `..` 和越过 `originals` 根目录的符号链接。
+- 案例正文导入复用资料版本原件，待补案例只要带有原始字节也会保存原始字节。
+- 新增资料版本和案例原件下载接口，下载仍遵循公开资料与当前案件隔离规则，并在发送前核对文件大小和 SHA-256。
+- JSON 备份保留原件元数据并标记 `originals.binary_included=false`。换机迁移时需要连同 `originals` 目录一起复制并核对 SHA-256。自定义 `WORKBENCH_ORIGINALS_DIR` 时也要复制该目录。
+- 旧数据库已有的正文记录不会凭空回填原件。重新导入原始文件后，系统会为该版本补保存原始字节和校验信息。
+
 ## 5. AC-01 到 AC-12 验收矩阵
 
 状态说明如下。
@@ -133,14 +144,14 @@ Open WebUI 集成尚未纳入本基线。后续集成须通过独立的适配层
 | AC-08 | 401、429、超时和响应格式错误分类，保留检索且不自动重试 | `tests/test_model_provider.py`、API 测试、浏览器失败测试 | 使用本地假服务模拟故障 | 已通过 | 将无命中和未确认边界纳入同一组安全回归 |
 | AC-09 | 关闭页面后重新打开历史会话，已完成结果可读，未完成状态真实 | 历史筛选、研究流程、恢复和浏览器刷新测试 | 已在 Windows 临时数据库验证 | 已通过 | Open WebUI 采用后确认其会话与后端任务不会重复调用 |
 | AC-10 | 导出可编辑 Word，章节稳定，至少三处引用可回查 | `tests/test_exporter.py`、`tests/test_storage.py`、`tests/test_api_workbench.py`、浏览器研究和 Word 导出测试 | 已用 Python 重新打开 DOCX，未用目标 WPS 实测 | 部分验证 | 完成 WPS 实机检查，并在另一目录或另一台机器验证记录与文件恢复 |
-| AC-11 | 备份和恢复资料、会话、引用，校验失败时拒绝覆盖 | `tests/test_backup.py`、浏览器备份恢复和篡改拒绝测试 | 已在第二个本机服务和临时目录验证 | 部分验证 | 重新验证原始文件策略、导出记录和换机恢复 |
+| AC-11 | 备份和恢复资料、会话、引用，校验失败时拒绝覆盖 | `tests/test_backup.py`、`tests/test_storage.py`、浏览器备份恢复和篡改拒绝测试 | 已在第二个本机服务和临时目录验证，原始二进制目录尚未做换机实测 | 部分验证 | 复制 `originals` 目录到另一目录或机器后核对原件 SHA-256，并验证记录可下载 |
 | AC-12 | 法律代码目录只读，文件摘要和修改时间可见且不被修改 | `tests/test_backend.py`、法律代码 manifest 浏览器测试 | Windows 本机已验证，符号链接分支因权限跳过 | 部分验证 | 在有符号链接权限的环境补跑，保留当前跳过原因 |
 
 ## 6. 发布闸门
 
 当前版本只有在以下条件全部完成后才可进入正式现场验收。
 
-1. GAP-01 到 GAP-05 已修复并有自动化测试
+1. GAP-01 到 GAP-07 已修复并有自动化测试
 2. AC-01 到 AC-08 在 Windows 本机完成复验
 3. AC-09 到 AC-12 的现有证据已补齐限制说明
 4. 目标 macOS 原生 Chrome 测试通过
@@ -159,7 +170,8 @@ Open WebUI 集成尚未纳入本基线。后续集成须通过独立的适配层
 5. 已完成 P0-05 扫描 PDF 的统一提示
 6. 已完成 P0-06 反方分析结构
 7. 已完成 P1-01 导出记录持久化
-8. 重新执行 AC-01 到 AC-08
-9. 再开始 Open WebUI 集成试验
+8. 已完成 P1-02 原始文件保存策略
+9. 重新执行 AC-01 到 AC-08
+10. 再开始 Open WebUI 集成试验
 
 Open WebUI 集成应以当前后端 API 为业务边界。它不能替代案件隔离、引用绑定、外发确认和任务状态保存。

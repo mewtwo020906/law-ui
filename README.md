@@ -28,6 +28,7 @@ python platform/launch.py --check --no-browser
 
 - SQLite 资料库，公开资料与 `case_id` 私人资料隔离
 - PDF、DOCX、TXT、MD 导入，支持一批文件
+- 导入资料和带原始字节的案例会在 SQLite 同级 `originals` 目录保存原件，数据库保存相对路径、大小和 SHA-256
 - 历史格式的标题、类别、来源、原链接、发布日期、施行日期元数据
 - 重复内容幂等处理，更新内容创建新版本，不静默覆盖旧版本
 - 自然语言本地检索，结果含标题、来源、类别、版本、段落或 PDF 页码定位、原链接和原文
@@ -62,6 +63,9 @@ python platform/launch.py --check --no-browser
 - `GET /api/tasks?q=...&created_from=YYYY-MM-DD&created_to=YYYY-MM-DD&case_id=...` 查询历史任务，`GET /api/tasks/<id>`，`DELETE /api/tasks/<id>` 删除会话并保留软删除快照
 - `GET /api/cards`，`POST /api/cards`，`GET/POST/DELETE /api/cards/<id>` 用于保存和管理用户确认后的通用写法卡
 - `GET /api/backup?include_private=1&case_id=...` 下载 JSON 备份
+- JSON 备份只包含原件路径、大小和 SHA-256，不包含原始二进制。迁移时需要一并复制 `originals` 目录
+- `GET /api/documents/{document_id}/versions/{version_id}/original?case_id=...` 下载资料版本原件
+- `GET /api/case-records/{case_record_id}/original?case_id=...` 下载案例原件
 - `POST /api/restore` 合并恢复备份并在写入前校验整包 SHA-256 和正文哈希
 - `GET /api/tasks/<id>/export`
 - `POST /api/provider`，`POST /api/provider/test`
@@ -92,7 +96,7 @@ python backend/cli.py --query "公司法" --case-id case_xxx
 python -m unittest discover -s tests -v
 ```
 
-当前测试覆盖后端健康和聊天契约、资料导入与案件隔离、重复和版本、并发导入、无命中、写法卡、S00–S09 流程、备份恢复、官方历史法源、案例元数据导入、限定学者检索与 PDF 页码、外发失败状态和 Word 导出。`tests/test_e2e_features.py` 使用真实 HTTP 服务串联三项功能和恢复后的再次查询。 本阶段额外覆盖备份整包校验失败拒绝恢复、会话和资料版本软删除以及引用快照保留。
+当前测试覆盖后端健康和聊天契约、资料导入与案件隔离、重复和版本、原始文件保存与下载、并发导入、无命中、写法卡、S00–S09 流程、备份恢复、官方历史法源、案例元数据导入、限定学者检索与 PDF 页码、外发失败状态和 Word 导出。`tests/test_e2e_features.py` 使用真实 HTTP 服务串联三项功能和恢复后的再次查询。 本阶段额外覆盖备份整包校验失败拒绝恢复、会话和资料版本软删除以及引用快照保留。
 
 浏览器联调需要本机安装 Playwright Python 包和 Chrome 或 Edge。安装测试依赖后运行：
 

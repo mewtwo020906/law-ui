@@ -26,6 +26,8 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(len(backup['documents']), 1)
         self.assertEqual(backup['documents'][0]['visibility'], 'public')
         self.assertFalse(backup['contains_secrets'])
+        self.assertFalse(backup['originals']['binary_included'])
+        self.assertTrue(backup['documents'][0]['versions'][0]['original_path'])
         target = Storage(Path(self.temp.name) / 'target.sqlite')
         try:
             counts = target.restore_backup(backup)
