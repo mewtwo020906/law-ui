@@ -24,7 +24,7 @@ Open WebUI 集成尚未纳入本基线。后续集成须通过独立的适配层
 | python-docx | 1.2.0 |
 | PyMuPDF | 1.27.2.3 |
 | 测试命令 | `python -m unittest discover -s tests -q` |
-| 最近测试结果 | 131 项，129 项通过，2 项跳过，耗时 108.982 秒 |
+| 最近测试结果 | 133 项，131 项通过，2 项跳过，耗时 112.524 秒 |
 | 浏览器证据 | Windows Chrome 159，Playwright，本地 OpenAI 兼容假服务 |
 
 最近一次测试的完整结果是 `OK (skipped=2)`。两个跳过项分别与 Windows 无法执行 macOS 原生 Chrome 流程和符号链接权限有关。
@@ -68,7 +68,7 @@ Open WebUI 集成尚未纳入本基线。后续集成须通过独立的适配层
 | GAP-02 | 启动器缺少真实启动、重复启动和清理进程的 smoke test | P0 | `platform/launch.py`、`tests/test_launcher_smoke.py` | 已覆盖 `--check`、后端和前端端口占用、重复启动失败以及活动实例清理 |
 | GAP-03 | 外发关闭、未确认外发和失败分类已有测试，仍需补无可靠命中时禁止空材料外发的边界 | 已完成 | `backend/server.py`、`backend/storage.py`、`tests/test_api_workbench.py` | 无可靠命中时在创建任务前阻断外发，`key_ref` 由服务端生成且不接受客户端秘密 |
 | GAP-04 | 空文字或扫描 PDF 有时返回通用正文为空，未统一提示没有文字层和未执行 OCR | 已完成 | `backend/storage.py`、`tests/test_storage.py`、`tests/test_case_import.py` | 区分普通空正文和扫描 PDF，统一返回明确提示并禁止创建空资料 |
-| GAP-05 | `counterarguments` 当前固定为空，Word 会回退成需要人工补充 | P0 | `backend/answer_guard.py`、`backend/research_flow.py`、`backend/exporter.py` | 生成结构化反方意见，缺少依据时显示待核 |
+| GAP-05 | `counterarguments` 当前固定为空，Word 会回退成需要人工补充 | 已完成 | `backend/answer_guard.py`、`backend/exporter.py`、`tests/test_answer_guard.py`、`tests/test_exporter.py` | 生成带状态、引用 ID、依据类型和待核原因的结构化反方核查项，并写入 Word |
 | GAP-06 | Word 每次在临时目录生成，没有 `export_records` 持久化记录 | P1 | `backend/server.py`、`backend/storage.py` | 稳定导出目录和导出记录表 |
 | GAP-07 | 当前资料版本保存抽取正文，原始二进制保存策略尚未决定 | P1 | `backend/storage.py` | 实现原件存储，或在基线文档明确首版只保存规范化正文 |
 | GAP-08 | 当前浏览器证据使用本地假模型，未连接真实供应商 | 发布闸门 | `docs/browser_e2e_evidence.md` | 取得授权后完成一次真实模型闭环 |
@@ -100,6 +100,11 @@ Open WebUI 集成尚未纳入本基线。后续集成须通过独立的适配层
 - 普通空 TXT、MD 或 DOCX 返回明确的空正文提示，案例导入不会把扫描 PDF 二进制回退成可搜索文本。
 - 新增文字 PDF 保持页码定位的回归，以及普通资料导入、案例导入和扫描 PDF 的失败结果测试。
 
+### P0-06 已完成
+- `answer_meta.counterarguments` 和 `answer_meta.sections.counterarguments` 现在始终有结构化结果。
+- 反方项只基于已有支持性材料生成核查问题，明确标记 `pending_review`，不会虚构相反事实或法源。
+- Word 导出读取任务中的 `answer_meta`，在“正反分析”章节输出带引用标记的待核反方意见。
+
 ## 5. AC-01 到 AC-12 验收矩阵
 
 状态说明如下。
@@ -114,7 +119,7 @@ Open WebUI 集成尚未纳入本基线。后续集成须通过独立的适配层
 | AC-02 | 配置 OpenAI 兼容服务、连接测试、密钥不落盘 | `tests/test_model_provider.py`、`tests/test_api_workbench.py`、浏览器供应商配置测试覆盖密钥清除、恶意 `key_ref` 和磁盘扫描 | 使用本地确定性假服务，未连接真实供应商 | 部分验证 | 先保留假服务证据，再补真实供应商授权和数据保留确认 |
 | AC-03 | 三份 TXT/MD 批量导入两次，显示新增和重复 | `tests/test_storage.py`、`tests/test_api_workbench.py`、`test_browser_folder_import_and_per_file_results` 覆盖幂等、版本和逐项状态 | Windows Chrome 已验证文件夹批量导入、重复导入和失败文件并行展示 | 已通过 | 后续可补大目录性能和真实用户资料演示 |
 | AC-04 | 文字 PDF 和 DOCX 导入后按独特短语检索，显示页码或段落 | `tests/test_storage.py` 覆盖文字 PDF 页码定位，`tests/test_api_workbench.py` 覆盖导入结果 | 浏览器证据已验证正文定位和引用回查 | 已通过 | 保留扫描 PDF 作为 OCR 边界，不扩大 AC-04 含义 |
-| AC-05 | 对未预置答案的问题进行研究，引用当前材料，未引用内容待核 | `tests/test_answer_guard.py`、`tests/test_browser_e2e.py` 中 AI-05 和研究流程测试 | 使用本地确定性假服务 | 部分验证 | 修复反方结构为空，补复杂问题的事实、法源、分析、反方和待核断言 |
+| AC-05 | 对未预置答案的问题进行研究，引用当前材料，未引用内容待核 | `tests/test_answer_guard.py`、`tests/test_api_workbench.py`、`tests/test_exporter.py` 覆盖反方结构和待核导出 | 使用本地确定性假服务 | 部分验证 | 在真实供应商环境复核复杂问题的事实、法源、分析、反方和待核断言 |
 | AC-06 | 外发关闭时不发送外部请求，本地检索仍可用 | `tests/test_api_workbench.py` 和浏览器研究流程测试覆盖 `external_allowed=false`，新增无可靠命中外发阻断 | 当前证据为本地 HTTP 服务和假模型 | 已通过 | 在真实供应商环境复核授权范围和数据保留 |
 | AC-07 | 甲乙两案隔离，乙案内容不进入甲案回答、外发清单和 Word | `test_browser_case_isolation_for_documents_search_and_research`、外发清单测试 | Windows 本机临时 SQLite 和假服务 | 已通过 | Open WebUI 接入后重跑同样的隔离场景 |
 | AC-08 | 401、429、超时和响应格式错误分类，保留检索且不自动重试 | `tests/test_model_provider.py`、API 测试、浏览器失败测试 | 使用本地假服务模拟故障 | 已通过 | 将无命中和未确认边界纳入同一组安全回归 |
@@ -144,7 +149,7 @@ Open WebUI 集成尚未纳入本基线。后续集成须通过独立的适配层
 3. 增加启动器 smoke test
 4. 已完成 P0-04 外发无命中和密钥边界回归
 5. 已完成 P0-05 扫描 PDF 的统一提示
-6. 修复反方分析结构
+6. 已完成 P0-06 反方分析结构
 7. 重新执行 AC-01 到 AC-08
 8. 再开始 Open WebUI 集成试验
 

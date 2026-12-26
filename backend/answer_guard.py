@@ -74,6 +74,37 @@ def validate_external_facts(answer: str, source_text: str, question: str = "") -
     }
 
 
+def _counterarguments(citations: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Build conservative, traceable counterargument review items.
+
+    The local workflow has supporting passages but no independent opposing-
+    evidence index. Emit review questions tied to those passages and mark
+    them pending instead of inventing an opposing fact or legal position.
+    """
+    if not citations:
+        return [{
+            "id": "counterargument-1",
+            "text": "反方核查点：当前没有可绑定的本地材料，无法形成有依据的反方意见。",
+            "status": "pending_review",
+            "citation_ids": [],
+            "basis_type": "missing",
+            "reason": "缺少可核验材料",
+        }]
+    result: list[dict[str, Any]] = []
+    for index, citation in enumerate(citations[:5], 1):
+        citation_id = _citation_id(citation, index)
+        title = _text(citation.get("title")) or "当前材料"
+        result.append({
+            "id": f"counterargument-{index}",
+            "text": f"反方核查点：当前材料“{title[:120]}”属于支持性依据，仍需核查是否存在相反事实、例外条件或不利法源。",
+            "status": "pending_review",
+            "citation_ids": [citation_id],
+            "basis_type": "supporting_only",
+            "reason": "当前命中材料没有直接反方依据",
+        })
+    return result
+
+
 def build_answer_metadata(*, question: str, answer: str, citations: list[dict[str, Any]],
                           external_materials: list[dict[str, Any]] | None = None,
                           local_answer: str = "", model_call_status: str = "not_requested") -> dict[str, Any]:
@@ -110,16 +141,17 @@ def build_answer_metadata(*, question: str, answer: str, citations: list[dict[st
         "passage_id": _text(item.get("passage_id")), "title": _text(item.get("title")),
         "location": _text(item.get("location")), "excerpt": _text(item.get("excerpt")),
     } for item in external_materials]
+    counterarguments = _counterarguments(citations)
     return {
         "schema_version": 1, "local_facts": local_facts, "sources": sources,
         "external_materials": external, "missing_data": list(dict.fromkeys(missing)),
-        "claims": claims, "citation_status": citation_status,
+        "claims": claims, "counterarguments": counterarguments, "citation_status": citation_status,
         "guard_status": "passed" if guard["ok"] else "blocked", "guard": guard,
         "local_answer": _text(local_answer), "model_call_status": _text(model_call_status) or "not_requested",
         "sections": {
             "material_facts": local_facts, "legal_sources": sources,
             "external_materials": external, "analysis": claims,
-            "counterarguments": [], "pending_review": list(dict.fromkeys(missing)),
+            "counterarguments": counterarguments, "pending_review": list(dict.fromkeys(missing)),
         },
     }
 

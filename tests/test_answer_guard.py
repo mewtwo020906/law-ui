@@ -75,6 +75,20 @@ class AnswerGuardTests(unittest.TestCase):
         self.assertIn("外部模型答案缺少可回查的引用", metadata["missing_data"])
         self.assertEqual(metadata["guard_status"], "passed")
 
+    def test_counterarguments_are_structured_and_pending_without_direct_basis(self) -> None:
+        metadata = build_answer_metadata(
+            question="What should be checked?",
+            answer="The source supports the initial position [1].",
+            citations=[{"passage_id": "p-1", "title": "Source", "text": "Supporting fact", "location": "p1"}],
+            local_answer="The source supports the initial position [1].",
+        )
+        counterarguments = metadata["sections"]["counterarguments"]
+        self.assertTrue(counterarguments)
+        self.assertEqual(counterarguments[0]["status"], "pending_review")
+        self.assertEqual(counterarguments[0]["basis_type"], "supporting_only")
+        self.assertEqual(counterarguments[0]["citation_ids"], ["p-1"])
+        self.assertIn("counterarguments", metadata)
+
 
 if __name__ == "__main__":
     unittest.main()

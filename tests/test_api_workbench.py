@@ -360,6 +360,8 @@ class WorkbenchApiTests(unittest.TestCase):
         self.assertTrue(task["answer_meta"]["local_facts"])
         self.assertTrue(task["answer_meta"]["sources"])
         self.assertTrue(task["answer_meta"]["external_materials"])
+        self.assertTrue(task["answer_meta"]["counterarguments"])
+        self.assertEqual(task["answer_meta"]["sections"]["counterarguments"][0]["status"], "pending_review")
         self.assertTrue(task["answer_meta"]["missing_data"])
         self.assertIn("Unable to verify", task["answer"])
 

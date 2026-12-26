@@ -70,6 +70,29 @@ class ExporterTests(unittest.TestCase):
             self.assertIn("待核实", xml)
             self.assertIn("合同约定了履行期限", xml)
 
+    def test_structured_counterarguments_are_exported_as_pending_review(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "counterarguments.docx"
+            export_docx({
+                "question": "Review the position",
+                "answer": "The source supports the initial position [p-1].",
+                "citations": [{"id": "p-1", "title": "Source", "location": "p1", "excerpt": "Supporting fact"}],
+                "answer_meta": {
+                    "sections": {
+                        "counterarguments": [{
+                            "text": "Check for contrary facts or exceptions.",
+                            "status": "pending_review",
+                            "citation_ids": ["p-1"],
+                        }],
+                    },
+                },
+            }, path)
+            with zipfile.ZipFile(path) as archive:
+                xml = archive.read("word/document.xml").decode("utf-8")
+            self.assertIn("Check for contrary facts or exceptions.", xml)
+            self.assertIn("p-1", xml)
+            self.assertIn("待核实", xml)
+
     def test_unsafe_filename_is_sanitised(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             result = export_docx({"title": "a:/bad*name?"}, Path(directory) / "out.docx")

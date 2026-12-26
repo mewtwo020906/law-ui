@@ -103,6 +103,28 @@ def _citation_summary(citations: list[Citation], *, empty: str) -> str:
     return "\n".join(lines)
 
 
+def _review_lines(value: object) -> list[str]:
+    """Render structured review items without promoting them to facts."""
+    if not isinstance(value, (list, tuple)):
+        return []
+    result: list[str] = []
+    for item in value:
+        if isinstance(item, dict):
+            text = _text(item.get("text") or item.get("reason"))
+            if not text:
+                continue
+            status = _text(item.get("status")).lower()
+            prefix = "反方意见（待核实）：" if status in {"pending", "pending_review", "unverified"} else "反方意见："
+            refs = item.get("citation_ids")
+            markers = ""
+            if isinstance(refs, (list, tuple)):
+                markers = " " + " ".join(f"[{_text(ref)}]" for ref in refs if _text(ref))
+            result.append(prefix + text + markers)
+        elif item:
+            result.append("反方意见（待核实）：" + _text(item))
+    return result
+
+
 def _has_heading(sections: list[dict], *names: str) -> bool:
     return any(section.get("heading") in names for section in sections)
 
@@ -154,6 +176,11 @@ def normalise_report(report: dict | None = None, **kwargs) -> dict:
             all_citations,
             empty="待核实：当前任务没有单独的关键事实字段，请回读引用原文。",
         )
+    answer_meta = raw.get("answer_meta") if isinstance(raw.get("answer_meta"), dict) else {}
+    meta_sections = answer_meta.get("sections") if isinstance(answer_meta.get("sections"), dict) else {}
+    counterargument_lines = _review_lines(
+        meta_sections.get("counterarguments", answer_meta.get("counterarguments")),
+    )
     if not _has_heading(output_sections, "法源或资料"):
         output_sections.append({
             "heading": "法源或资料",
@@ -166,12 +193,19 @@ def normalise_report(report: dict | None = None, **kwargs) -> dict:
     if not _has_heading(output_sections, "正反分析"):
         output_sections.append({
             "heading": "正反分析",
-            "body": (
+            "body": ("\n".join(counterargument_lines) if counterargument_lines else (
                 "支持依据：已保存的引用材料见上文，并在文末来源表中回查。\n"
                 "反方意见与限制：待核实：当前任务没有独立的结构化反方意见，需人工补充和复核。"
-            ),
+            )),
             "citations": all_citations,
         })
+    elif counterargument_lines:
+        for section in output_sections:
+            if section.get("heading") == "正反分析":
+                section["body"] = "\n".join(
+                    part for part in (section.get("body", ""), *counterargument_lines) if part
+                )
+                break
     question = _text(raw.get("question") or raw.get("problem"))
     if not question:
         question = "待核实：未提供研究问题。"
