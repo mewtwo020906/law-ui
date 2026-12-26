@@ -16,9 +16,9 @@ Open WebUI 集成尚未纳入本基线。后续集成须通过独立的适配层
 | --- | --- |
 | 仓库 | `cross-platform-workbench` |
 | 分支 | `main` |
-| 提交 | `f60fcd616a5b69799896cba5faab6a0f8e73b4c7` |
-| 提交说明 | `feat: detect scanned PDFs and empty bodies` |
-| 提交时间 | 2026-12-26 23:55:35 +08:00 |
+| 提交 | `3af845803fe58f23186b9666a3be74b22d9e3997` |
+| 提交说明 | `feat: structure counterargument review items` |
+| 提交时间 | 2026-12-27 00:05:05 +08:00 |
 | 工作区状态 | 干净，跟踪 `origin/main` |
 | Python | 3.12.7 |
 | python-docx | 1.2.0 |
