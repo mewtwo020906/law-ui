@@ -24,7 +24,7 @@ Open WebUI 集成尚未纳入本基线。后续集成须通过独立的适配层
 | python-docx | 1.2.0 |
 | PyMuPDF | 1.27.2.3 |
 | 测试命令 | `python -m unittest discover -s tests -q` |
-| 最近测试结果 | 124 项，122 项通过，2 项跳过，耗时 109.241 秒 |
+| 最近测试结果 | 126 项，124 项通过，2 项跳过，耗时 109.405 秒 |
 | 浏览器证据 | Windows Chrome 159，Playwright，本地 OpenAI 兼容假服务 |
 
 最近一次测试的完整结果是 `OK (skipped=2)`。两个跳过项分别与 Windows 无法执行 macOS 原生 Chrome 流程和符号链接权限有关。
@@ -66,7 +66,7 @@ Open WebUI 集成尚未纳入本基线。后续集成须通过独立的适配层
 | --- | --- | --- | --- | --- |
 | GAP-01 | 普通资料导入页面只显示汇总计数，没有逐文件显示状态和原因，也没有文件夹选择入口 | 已完成 | `frontend/index.html`、`frontend/app.js`、`tests/test_browser_e2e.py` | 已支持文件夹选择、相对路径和逐文件结果 |
 | GAP-02 | 启动器缺少真实启动、重复启动和清理进程的 smoke test | P0 | `platform/launch.py`、`tests/test_launcher_smoke.py` | 已覆盖 `--check`、后端和前端端口占用、重复启动失败以及活动实例清理 |
-| GAP-03 | 外发关闭、未确认外发和失败分类已有测试，仍需补无可靠命中时禁止空材料外发的边界 | P0 | `backend/server.py`、`backend/model_provider.py` | 无可靠命中时阻断或要求明确的仅问题外发确认 |
+| GAP-03 | 外发关闭、未确认外发和失败分类已有测试，仍需补无可靠命中时禁止空材料外发的边界 | 已完成 | `backend/server.py`、`backend/storage.py`、`tests/test_api_workbench.py` | 无可靠命中时在创建任务前阻断外发，`key_ref` 由服务端生成且不接受客户端秘密 |
 | GAP-04 | 空文字或扫描 PDF 有时返回通用正文为空，未统一提示没有文字层和未执行 OCR | P0 | `backend/storage.py` | 统一错误状态，禁止创建空资料 |
 | GAP-05 | `counterarguments` 当前固定为空，Word 会回退成需要人工补充 | P0 | `backend/answer_guard.py`、`backend/research_flow.py`、`backend/exporter.py` | 生成结构化反方意见，缺少依据时显示待核 |
 | GAP-06 | Word 每次在临时目录生成，没有 `export_records` 持久化记录 | P1 | `backend/server.py`、`backend/storage.py` | 稳定导出目录和导出记录表 |
@@ -90,6 +90,11 @@ Open WebUI 集成尚未纳入本基线。后续集成须通过独立的适配层
 - 重复启动失败时，第一个实例依然可用，测试结束后后端和前端子进程均被回收。
 - `platform/launch.py` 在启动前增加端口预检，`backend/server.py` 禁止同时重用同一监听端口。
 
+### P0-04 已完成
+- `external_allowed=true` 且没有可靠本地命中时，后端在创建任务和调用外部模型前返回错误，不发送空材料或问题。
+- 供应商配置忽略客户端提供的 `key_ref`，只保存服务端生成的 `memory:<provider_id>` 标记，清除密钥后保存空引用。
+- 新增 API 回归，验证无命中外发不会调用模型、不会创建任务，恶意 `key_ref` 不会进入 API 响应或 SQLite 文件。
+
 ## 5. AC-01 到 AC-12 验收矩阵
 
 状态说明如下。
@@ -101,11 +106,11 @@ Open WebUI 集成尚未纳入本基线。后续集成须通过独立的适配层
 | AC | 验收范围 | 当前自动化证据 | 当前手工或真实证据 | 状态 | 下一步 |
 | --- | --- | --- | --- | --- | --- |
 | AC-01 | Windows 启动、前后端健康、退出后无残留进程 | `tests/test_launcher_smoke.py` 覆盖 `--check`、重复启动、端口占用和清理 | 仍需真实双击 `.cmd` 和现场机器验收 | 部分验证 | 在目标 Windows 机器上完成双击启动记录 |
-| AC-02 | 配置 OpenAI 兼容服务、连接测试、密钥不落盘 | `tests/test_model_provider.py`、`tests/test_api_workbench.py`、浏览器供应商配置测试 | 使用本地确定性假服务，未连接真实供应商 | 部分验证 | 先保留假服务证据，再补真实供应商授权和数据保留确认 |
+| AC-02 | 配置 OpenAI 兼容服务、连接测试、密钥不落盘 | `tests/test_model_provider.py`、`tests/test_api_workbench.py`、浏览器供应商配置测试覆盖密钥清除、恶意 `key_ref` 和磁盘扫描 | 使用本地确定性假服务，未连接真实供应商 | 部分验证 | 先保留假服务证据，再补真实供应商授权和数据保留确认 |
 | AC-03 | 三份 TXT/MD 批量导入两次，显示新增和重复 | `tests/test_storage.py`、`tests/test_api_workbench.py`、`test_browser_folder_import_and_per_file_results` 覆盖幂等、版本和逐项状态 | Windows Chrome 已验证文件夹批量导入、重复导入和失败文件并行展示 | 已通过 | 后续可补大目录性能和真实用户资料演示 |
 | AC-04 | 文字 PDF 和 DOCX 导入后按独特短语检索，显示页码或段落 | `tests/test_api_workbench.py`、`tests/test_storage.py`、浏览器研究流程测试 | 浏览器证据已验证正文定位和引用回查 | 已通过 | 保留扫描 PDF 作为单独边界测试，不扩大 AC-04 含义 |
 | AC-05 | 对未预置答案的问题进行研究，引用当前材料，未引用内容待核 | `tests/test_answer_guard.py`、`tests/test_browser_e2e.py` 中 AI-05 和研究流程测试 | 使用本地确定性假服务 | 部分验证 | 修复反方结构为空，补复杂问题的事实、法源、分析、反方和待核断言 |
-| AC-06 | 外发关闭时不发送外部请求，本地检索仍可用 | `tests/test_api_workbench.py` 和浏览器研究流程测试覆盖 `external_allowed=false` | 当前证据为本地 HTTP 服务和假模型 | 已通过 | 补无可靠命中时的空材料外发阻断测试 |
+| AC-06 | 外发关闭时不发送外部请求，本地检索仍可用 | `tests/test_api_workbench.py` 和浏览器研究流程测试覆盖 `external_allowed=false`，新增无可靠命中外发阻断 | 当前证据为本地 HTTP 服务和假模型 | 已通过 | 在真实供应商环境复核授权范围和数据保留 |
 | AC-07 | 甲乙两案隔离，乙案内容不进入甲案回答、外发清单和 Word | `test_browser_case_isolation_for_documents_search_and_research`、外发清单测试 | Windows 本机临时 SQLite 和假服务 | 已通过 | Open WebUI 接入后重跑同样的隔离场景 |
 | AC-08 | 401、429、超时和响应格式错误分类，保留检索且不自动重试 | `tests/test_model_provider.py`、API 测试、浏览器失败测试 | 使用本地假服务模拟故障 | 已通过 | 将无命中和未确认边界纳入同一组安全回归 |
 | AC-09 | 关闭页面后重新打开历史会话，已完成结果可读，未完成状态真实 | 历史筛选、研究流程、恢复和浏览器刷新测试 | 已在 Windows 临时数据库验证 | 已通过 | Open WebUI 采用后确认其会话与后端任务不会重复调用 |
@@ -132,7 +137,7 @@ Open WebUI 集成尚未纳入本基线。后续集成须通过独立的适配层
 1. 固定本文件对应的提交和测试结果
 2. 完善逐文件导入和文件夹导入
 3. 增加启动器 smoke test
-4. 补外发无命中和密钥边界回归
+4. 已完成 P0-04 外发无命中和密钥边界回归
 5. 修复扫描 PDF 的统一提示
 6. 修复反方分析结构
 7. 重新执行 AC-01 到 AC-08

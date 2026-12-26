@@ -398,6 +398,8 @@ class ApiHandler(BaseHTTPRequestHandler):
                     self.app.storage.search(question, case_id=case_id, limit=10), data,
                 )
                 citations = [{"title": h["title"], "text": h["text"], "location": h["location"], "source": h.get("source"), "url": h.get("url"), "document_id": h["document_id"], "version_id": h["version_id"], "passage_id": h["passage_id"], "case_record_id": h.get("case_record_id"), "case_number": h.get("case_number"), "court": h.get("court"), "judgment_date": h.get("judgment_date"), "body_status": h.get("body_status"), "visibility": h.get("visibility"), "case_id": h.get("case_id"), "verification": h.get("verification") or "待核实：请回读保存的原文版本"} for h in result.get("hits", [])]
+                if external_allowed and (result.get("status") != "matched" or not citations):
+                    raise ValueError("没有可靠的本地命中材料，已阻止外发。请补充资料或关闭外部模型")
                 external_materials = _external_material_manifest(citations, case_id=case_id) if external_allowed else []
                 preview_ids = data.get("external_material_ids")
                 if external_allowed and isinstance(preview_ids, list):
@@ -499,10 +501,14 @@ class ApiHandler(BaseHTTPRequestHandler):
                 api_key = data.get("api_key")
                 if not isinstance(api_key, str) or not api_key.strip():
                     api_key = getattr(existing, "api_key", "")
+                api_key = api_key.strip() if isinstance(api_key, str) else ""
                 config = self.app.storage.upsert_provider_config(
                     provider_id=str(provider_id) if provider_id else None,
                     name=data.get("name"), protocol=data.get("protocol"),
-                    base_url=base_url, model=model, key_ref=data.get("key_ref"), active=True,
+                    base_url=base_url, model=model,
+                    # The client cannot choose a persisted credential reference.
+                    # An empty reference records that the key is unavailable.
+                    key_ref=None if api_key else "", active=True,
                 )
                 self.app.provider = ModelProvider(base_url=base_url, model=model,
                                                   api_key=api_key, name=config["name"], protocol=config["protocol"])

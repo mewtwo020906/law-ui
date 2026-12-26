@@ -279,7 +279,14 @@ class Storage:
         protocol = _clean(protocol, 60) or "openai_compatible"
         base_url = _clean(base_url, 200) or ""
         model = _clean(model, 160) or ""
-        key_ref = _clean(key_ref, 200) or f"memory:{provider_id}"
+        # Only this process-generated reference is allowed to reach storage.
+        # An explicit empty value records that the key is unavailable. Any
+        # caller-provided non-empty reference is replaced with the safe memory
+        # marker so a secret cannot be smuggled into SQLite as key_ref.
+        if key_ref is None:
+            key_ref = f"memory:{provider_id}"
+        else:
+            key_ref = "" if not _clean(key_ref, 200) else f"memory:{provider_id}"
         if not base_url or not model:
             raise ValueError("base_url 和 model 必填")
         timestamp = now()

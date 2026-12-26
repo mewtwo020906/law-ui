@@ -195,7 +195,7 @@ function renderExternalManifest(materials, question) {
   node.hidden = false;
   node.innerHTML = materials.length
     ? `<strong>本次拟发送 ${materials.length} 条材料</strong><ol>${materials.map(item => `<li><strong>${esc(item.title)} · ${esc(item.location)}</strong><span>${esc(item.source || '本地资料')} · ${esc(item.visibility === 'private' ? '私人案件资料' : '公开资料')}</span><p>${esc(item.excerpt || '')}</p></li>`).join('')}</ol>`
-    : '<strong>本次没有命中材料</strong><p>不会向外部模型发送原文。</p>';
+    : '<strong>本次没有可靠命中材料</strong><p>为避免空材料外发，本次开启外部模型时会被阻止。请补充资料或关闭外发。</p>';
 }
 function selectedResearchStepIds() {
   return [...document.querySelectorAll('[data-plan-step]:checked')].map(node => node.value);
@@ -353,6 +353,10 @@ $('#researchForm').addEventListener('submit', async (event) => {
     if ($('#externalAllowed').checked && externalManifestQuestion !== question) {
       await previewExternalMaterials();
       alert('请先核对拟外发材料清单，再次点击开始研究');
+      return;
+    }
+    if ($('#externalAllowed').checked && externalManifestQuestion === question && !externalManifestMaterials.length) {
+      alert('没有可靠命中材料，已阻止外发。请补充资料或关闭外部模型');
       return;
     }
     const lawName = $('#lawName').value.trim();

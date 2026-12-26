@@ -147,6 +147,17 @@ class WorkbenchApiTests(unittest.TestCase):
         self.assertIn("确认", payload["error"])
         self.assertEqual(self.httpd.provider.last_messages, [])
 
+    def test_external_call_blocks_without_reliable_materials(self) -> None:
+        status, _, payload = self.call("POST", "/api/research", {
+            "question": "no local material match",
+            "external_allowed": True,
+            "external_confirmed": True,
+        })
+        self.assertEqual(status, 400)
+        self.assertIn("\u6ca1\u6709\u53ef\u9760", payload["error"])
+        self.assertEqual(self.httpd.provider.last_messages, [])
+        self.assertEqual(self.httpd.storage.db.execute("SELECT COUNT(*) FROM tasks").fetchone()[0], 0)
+
     def test_provider_api_key_is_not_returned_or_written_to_disk(self) -> None:
         secret = "browser-secret-key-should-stay-memory-only"
         status, _, payload = self.call("POST", "/api/provider", {
@@ -159,6 +170,23 @@ class WorkbenchApiTests(unittest.TestCase):
         status, _, health = self.call("GET", "/api/health")
         self.assertEqual(status, 200)
         self.assertNotIn(secret, json.dumps(health, ensure_ascii=False))
+        for path in Path(self.temp.name).rglob("*"):
+            if path.is_file():
+                self.assertNotIn(secret.encode("utf-8"), path.read_bytes())
+
+    def test_provider_key_ref_is_server_generated_and_secret_free(self) -> None:
+        secret = "key-ref-secret-must-not-persist"
+        status, _, payload = self.call("POST", "/api/provider", {
+            "name": "key-ref-boundary", "base_url": "https://provider.example/v1",
+            "model": "test-model", "api_key": secret, "key_ref": secret,
+        })
+        self.assertEqual(status, 200)
+        self.assertNotIn(secret, json.dumps(payload, ensure_ascii=False))
+        status, _, providers = self.call("GET", "/api/providers")
+        self.assertEqual(status, 200)
+        config = next(item for item in providers["providers"] if item["id"] == payload["provider_id"])
+        self.assertTrue(config["key_ref"].startswith("memory:"))
+        self.assertNotIn(secret, json.dumps(providers, ensure_ascii=False))
         for path in Path(self.temp.name).rglob("*"):
             if path.is_file():
                 self.assertNotIn(secret.encode("utf-8"), path.read_bytes())
@@ -363,12 +391,16 @@ class WorkbenchApiTests(unittest.TestCase):
 
     def test_external_failure_marks_task_blocked(self) -> None:
         self.httpd.provider = FailingProvider()
+        self.call("POST", "/api/import", {
+            "visibility": "public",
+            "files": [{"filename": "external-failure.txt", "content": "EXTERNAL_FAILURE_TOKEN source evidence"}],
+        })
         status, _, payload = self.call("POST", "/api/research", {
-            "question": "测试外部失败", "external_allowed": True, "external_confirmed": True,
+            "question": "EXTERNAL_FAILURE_TOKEN", "external_allowed": True, "external_confirmed": True,
         })
         self.assertEqual(status, 503)
         self.assertFalse(payload["ok"])
-        status, _, payload = self.call("GET", "/api/tasks?" + urlencode({"q": "测试外部失败"}))
+        status, _, payload = self.call("GET", "/api/tasks?" + urlencode({"q": "EXTERNAL_FAILURE_TOKEN"}))
         self.assertEqual(status, 200)
         self.assertEqual(payload["tasks"][0]["status"], "blocked")
 
