@@ -24,7 +24,7 @@ Open WebUI 集成试验第一轮已纳入本基线。适配层只做 OpenAI 协�
 | python-docx | 1.2.0 |
 | PyMuPDF | 1.27.2.3 |
 | 测试命令 | `python -m unittest discover -s tests -q` |
-| 最近测试结果 | 152 项，150 项通过，2 项跳过，耗时 122.959 秒 |
+| 最近测试结果 | 152 项，150 项通过，2 项跳过，耗时 121.279 秒 |
 | 浏览器证据 | Windows Chrome 159，Playwright，本地 OpenAI 兼容假服务 |
 
 最近一次测试的完整结果是 `OK (skipped=2)`。两个跳过项分别与 Windows 无法执行 macOS 原生 Chrome 流程和符号链接权限有关。
