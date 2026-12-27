@@ -16,16 +16,16 @@ Open WebUI 集成试验第一轮已纳入本基线。适配层只做 OpenAI 协�
 | --- | --- |
 | 仓库 | `cross-platform-workbench` |
 | 分支 | `main` |
-| 提交 | `421fe67b909a100422fcdf5cdc2e93b862b35304` |
-| 提交说明 | `feat: add Open WebUI research adapter` |
-| 提交时间 | 2026-12-27 19:03:55 +08:00 |
+| 提交 | `d6acef0` |
+| 提交说明 | `feat: connect Open WebUI case-aware page flow` |
+| 提交时间 | 2026-12-27 20:06 +08:00 |
 | 工作区状态 | 干净，跟踪 `origin/main` |
 | Python | 3.12.7 |
 | python-docx | 1.2.0 |
 | PyMuPDF | 1.27.2.3 |
 | 测试命令 | `python -m unittest discover -s tests -q` |
-| 最近测试结果 | 152 项，150 项通过，2 项跳过，耗时 121.279 秒 |
-| 浏览器证据 | Windows Chrome 159，Playwright，本地 OpenAI 兼容假服务 |
+| 最近测试结果 | 155 项，153 项通过，2 项跳过，耗时 124.886 秒 |
+| 浏览器证据 | Windows Chrome 159，Playwright，Open WebUI v0.14.3 Docker 实例，工作台本地 HTTP 服务 |
 
 最近一次测试的完整结果是 `OK (skipped=2)`。两个跳过项分别与 Windows 无法执行 macOS 原生 Chrome 流程和符号链接权限有关。
 
