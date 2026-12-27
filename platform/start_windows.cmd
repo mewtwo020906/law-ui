@@ -9,8 +9,8 @@ if not "%ZAXI_PYTHON%"=="" (
   exit /b %ERRORLEVEL%
 )
 
-if exist "..\.venv\Scripts\python.exe" (
-  "..\.venv\Scripts\python.exe" "platform\launch.py" %*
+if exist ".venv\Scripts\python.exe" (
+  ".venv\Scripts\python.exe" "platform\launch.py" %*
   exit /b %ERRORLEVEL%
 )
 

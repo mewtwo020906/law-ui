@@ -45,7 +45,13 @@ def _ensure_ports_available(backend_port: int, frontend_port: int) -> None:
                 raise RuntimeError(f"{label}端口 {port} 已被占用") from error
 
 
-def _start_backend(python: str, port: int, provider_base_url: str | None, provider_model: str | None) -> subprocess.Popen:
+def _start_backend(
+    python: str,
+    port: int,
+    provider_base_url: str | None,
+    provider_model: str | None,
+    environment: dict[str, str] | None = None,
+) -> subprocess.Popen:
     command = [python, "-B", "-u", str(BACKEND), "--host", "127.0.0.1", "--port", str(port)]
     if provider_base_url:
         command.extend(["--provider-base-url", provider_base_url])
@@ -54,16 +60,28 @@ def _start_backend(python: str, port: int, provider_base_url: str | None, provid
     return subprocess.Popen(
         command,
         cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        text=True, encoding="utf-8", errors="replace", creationflags=_child_flags(),
+        text=True, encoding="utf-8", errors="replace", creationflags=_child_flags(), env=environment,
     )
 
 
-def _start_frontend(python: str, port: int) -> subprocess.Popen:
+def _start_frontend(python: str, port: int, environment: dict[str, str] | None = None) -> subprocess.Popen:
     return subprocess.Popen(
         [python, "-m", "http.server", str(port), "--bind", "127.0.0.1", "--directory", str(FRONTEND)],
         cwd=str(ROOT), stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT,
-        creationflags=_child_flags(),
+        creationflags=_child_flags(), env=environment,
     )
+
+
+def _runtime_environment(data_dir: str | None) -> dict[str, str] | None:
+    if not data_dir:
+        return None
+    root = Path(data_dir).expanduser().resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    environment = os.environ.copy()
+    environment["WORKBENCH_DB_PATH"] = str(root / "workbench.sqlite3")
+    environment["WORKBENCH_EXPORT_DIR"] = str(root / "exports")
+    environment["WORKBENCH_ORIGINALS_DIR"] = str(root / "originals")
+    return environment
 
 
 def _frontend_url(frontend_port: int, backend_url: str) -> str:
@@ -113,6 +131,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check", action="store_true", help="启动并检查两个服务，然后退出")
     parser.add_argument("--provider-base-url", help="外部模型服务的 OpenAI 兼容 API 根地址")
     parser.add_argument("--provider-model", help="外部模型服务中的模型名")
+    parser.add_argument("--data-dir", help="资料库、原件和导出文件的统一目录")
     args = parser.parse_args(argv)
     if not BACKEND.is_file() or not FRONTEND.is_dir():
         print("外层项目不完整，需要 backend/server.py 和 frontend/。", file=sys.stderr)
@@ -129,9 +148,10 @@ def main(argv: list[str] | None = None) -> int:
     processes: list[subprocess.Popen] = []
     try:
         python = _python()
-        processes.append(_start_backend(python, args.backend_port, args.provider_base_url, args.provider_model))
+        environment = _runtime_environment(args.data_dir)
+        processes.append(_start_backend(python, args.backend_port, args.provider_base_url, args.provider_model, environment))
         health = _wait(f"{backend_url}/api/health", processes)
-        processes.append(_start_frontend(python, args.frontend_port))
+        processes.append(_start_frontend(python, args.frontend_port, environment))
         _wait(f"http://127.0.0.1:{args.frontend_port}/", processes, json_response=False)
         print(json.dumps({"backend": health, "frontend": frontend_url}, ensure_ascii=False), flush=True)
         if args.check:

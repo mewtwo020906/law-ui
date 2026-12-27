@@ -1,0 +1,216 @@
+"""Portable bundle and cross-directory startup acceptance tests."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+
+
+ROOT = Path(__file__).resolve().parents[1]
+PLATFORM = ROOT / "platform"
+if str(PLATFORM) not in sys.path:
+    sys.path.insert(0, str(PLATFORM))
+BACKEND = ROOT / "backend"
+if str(BACKEND) not in sys.path:
+    sys.path.insert(0, str(BACKEND))
+
+import package as package_builder  # noqa: E402
+from storage import Storage  # noqa: E402
+
+
+class PortableBundleTests(unittest.TestCase):
+    def test_command_line_builds_both_target_archives(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            output_dir = Path(folder) / "dist"
+            result = subprocess.run(
+                [
+                    sys.executable, str(PLATFORM / "package.py"),
+                    "--platform", "all", "--output-dir", str(output_dir),
+                ],
+                cwd=Path(folder),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=20,
+            )
+            self.assertEqual(result.returncode, 0, msg=result.stderr)
+            self.assertTrue((output_dir / "law-workbench-windows.zip").is_file())
+            self.assertTrue((output_dir / "law-workbench-macos.zip").is_file())
+
+    def test_windows_and_macos_bundles_have_portable_manifest(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            for target in ("windows", "macos"):
+                archive_path = package_builder.build_bundle(target, folder)
+                with zipfile.ZipFile(archive_path) as archive:
+                    names = archive.namelist()
+                    self.assertIn("package-manifest.json", names)
+                    self.assertIn("platform/launch.py", names)
+                    self.assertIn(package_builder.STARTERS[target], names)
+                    self.assertNotIn(
+                        "platform/start_macos.command" if target == "windows" else "platform/start_windows.cmd",
+                        names,
+                    )
+                    self.assertTrue(all("\\" not in name and not Path(name).is_absolute() for name in names))
+                    self.assertFalse(any(name.startswith(("data/", "work/", ".git/")) for name in names))
+                    self.assertFalse(any(name.endswith((".sqlite", ".sqlite3", ".db")) for name in names))
+                    manifest = json.loads(archive.read("package-manifest.json"))
+                    self.assertEqual(manifest["target"], target)
+                    self.assertEqual(
+                        [item["path"] for item in manifest["files"]],
+                        sorted(item["path"] for item in manifest["files"]),
+                    )
+                    for item in manifest["files"]:
+                        content = archive.read(item["path"])
+                        self.assertEqual(len(content), item["size"])
+                        self.assertEqual(hashlib.sha256(content).hexdigest(), item["sha256"])
+
+    def test_unpacked_bundle_starts_from_another_working_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            app_dir = Path(folder) / "moved-app"
+            app_dir.mkdir()
+            archive_path = package_builder.build_bundle("windows", folder)
+            with zipfile.ZipFile(archive_path) as archive:
+                archive.extractall(app_dir)
+            data_dir = Path(folder) / "moved-data"
+            run_dir = Path(folder) / "unrelated-working-directory"
+            run_dir.mkdir()
+            backend_port, frontend_port = self._free_port_pair()
+            environment = os.environ.copy()
+            environment["PYTHONUTF8"] = "1"
+            result = subprocess.run(
+                [
+                    sys.executable, str(app_dir / "platform" / "launch.py"),
+                    "--check", "--no-browser",
+                    "--backend-port", str(backend_port),
+                    "--frontend-port", str(frontend_port),
+                    "--data-dir", str(data_dir),
+                ],
+                cwd=run_dir,
+                env=environment,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=20,
+            )
+            self.assertEqual(result.returncode, 0, msg=result.stderr or result.stdout)
+            self.assertTrue((data_dir / "workbench.sqlite3").is_file())
+            payload = json.loads(result.stdout)
+            self.assertTrue(payload["backend"]["ok"])
+
+    def test_unpacked_bundle_can_start_after_backup_restore_to_new_data_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            folder_path = Path(folder)
+            source = Storage(folder_path / "source" / "workbench.sqlite3")
+            try:
+                source.import_payload(
+                    {"filename": "换机原件.txt", "content": "标题：换机原件\n正文：PACKAGE_MIGRATION_TOKEN。"},
+                    visibility="public",
+                )
+                task = source.create_task("换机导出")
+                record = source.create_export_record(task["id"])
+                export_bytes = b"portable-export"
+                export_path = source.resolve_export_path(record["relative_path"])
+                export_path.parent.mkdir(parents=True, exist_ok=True)
+                export_path.write_bytes(export_bytes)
+                source.finish_export_record(record["id"], status="completed", file_size=len(export_bytes))
+                backup_package = source.create_backup_package()
+            finally:
+                source.close()
+
+            data_dir = folder_path / "new-machine-data"
+            target = Storage(data_dir / "workbench.sqlite3")
+            try:
+                counts = target.restore_backup_package(backup_package)
+                self.assertEqual(counts["export_records_added"], 1)
+                document = next(item for item in target.list_documents() if item["title"] == "换机原件")
+                original = target.resolve_original_path(document["original_path"])
+                self.assertEqual(original.read_text(encoding="utf-8"), "标题：换机原件\n正文：PACKAGE_MIGRATION_TOKEN。")
+                restored_record = target.list_export_records()[0]
+                self.assertEqual(target.resolve_export_path(restored_record["relative_path"]).read_bytes(), export_bytes)
+            finally:
+                target.close()
+
+            app_dir = folder_path / "new-machine-app"
+            app_dir.mkdir()
+            archive_path = package_builder.build_bundle("windows", folder_path / "bundle")
+            with zipfile.ZipFile(archive_path) as archive:
+                archive.extractall(app_dir)
+            run_dir = folder_path / "unrelated-working-directory"
+            run_dir.mkdir()
+            backend_port, frontend_port = self._free_port_pair()
+            result = subprocess.run(
+                [
+                    sys.executable, str(app_dir / "platform" / "launch.py"),
+                    "--check", "--no-browser",
+                    "--backend-port", str(backend_port),
+                    "--frontend-port", str(frontend_port),
+                    "--data-dir", str(data_dir),
+                ],
+                cwd=run_dir,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=20,
+            )
+            self.assertEqual(result.returncode, 0, msg=result.stderr or result.stdout)
+            self.assertTrue(json.loads(result.stdout)["backend"]["ok"])
+
+    @unittest.skipUnless(os.name == "nt", "Windows command-file smoke test")
+    def test_windows_command_file_starts_from_another_working_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            run_dir = Path(folder) / "unrelated-working-directory"
+            run_dir.mkdir()
+            data_dir = Path(folder) / "cmd-data"
+            backend_port, frontend_port = self._free_port_pair()
+            result = subprocess.run(
+                [
+                    "cmd.exe", "/d", "/c", str(ROOT / "platform" / "start_windows.cmd"),
+                    "--check", "--no-browser",
+                    "--backend-port", str(backend_port),
+                    "--frontend-port", str(frontend_port),
+                    "--data-dir", str(data_dir),
+                ],
+                cwd=run_dir,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=25,
+            )
+            self.assertEqual(result.returncode, 0, msg=result.stderr or result.stdout)
+            self.assertTrue((data_dir / "workbench.sqlite3").is_file())
+
+    def test_macos_command_file_is_path_safe_and_included_in_bundle(self) -> None:
+        script = (ROOT / "platform" / "start_macos.command").read_text(encoding="utf-8")
+        self.assertTrue(script.startswith("#!/bin/sh\n"))
+        self.assertIn('cd -P "$(dirname "$0")/.."', script)
+        self.assertIn('exec python3 platform/launch.py "$@"', script)
+
+    @staticmethod
+    def _free_port_pair() -> tuple[int, int]:
+        import socket
+
+        sockets = []
+        try:
+            for _ in range(2):
+                sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                sock.bind(("127.0.0.1", 0))
+                sockets.append(sock)
+            return tuple(int(sock.getsockname()[1]) for sock in sockets)
+        finally:
+            for sock in sockets:
+                sock.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
