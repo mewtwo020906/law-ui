@@ -2,7 +2,22 @@
 
 这份记录用于目标部署的真实目录账号、组权限和跨平台换机验收。当前 Windows 本机容器已经完成配置验证，真实目录连接和原生 macOS 记录仍需在目标环境填写。
 
-目录接入配置模板位于 `integrations/openwebui.directory.env.example`。LDAP 使用 Open WebUI 的 `ENABLE_LDAP` 和 `LDAP_*` 配置，SCIM 使用 `ENABLE_SCIM`、`SCIM_TOKEN` 和 `SCIM_AUTH_PROVIDER`。启用前必须完成 TLS 证书校验或 SCIM 令牌注入，配置完成后先执行 `openwebui_group_provision.py --check-only`，确认组已同步且至少有一名成员，再执行授权更新。
+目录接入配置模板位于 `integrations/openwebui.directory.env.example`。LDAP 使用 Open WebUI 的 `ENABLE_LDAP` 和 `LDAP_*` 配置，SCIM 使用 `ENABLE_SCIM`、`SCIM_TOKEN` 和 `SCIM_AUTH_PROVIDER`。启用前必须完成 TLS 证书校验或 SCIM 令牌注入，先运行 `python integrations/validate_directory_config.py --env-file <directory.env>`，再执行 `openwebui_group_provision.py --check-only`，确认组已同步且至少有一名成员，再执行授权更新。
+
+## 0. 目录连接预检
+
+1. 复制模板到目标部署的密钥管理或容器环境配置中。LDAP 和 SCIM 只启用一种，另一种保持 `false`。
+2. LDAP 使用 LDAPS 时填写 CA 文件并保持 `LDAP_VALIDATE_CERT=true`。SCIM 使用 Bearer Token 时把 Token 注入运行时环境，不把 Token 写入仓库、镜像层或验收记录。
+3. 重启 Open WebUI 后，从 Settings 或管理员配置接口核对持久化 `config` 表中的目录配置。已有数据卷中的配置可能覆盖容器环境默认值。
+4. 确认目录同步已创建目标组，并至少同步一名测试成员。先执行只读预检。
+
+```bash
+python integrations/validate_directory_config.py --env-file integrations/openwebui.directory.env.example --allow-none
+python integrations/accept_openwebui_directory.py --platform windows --env-file <runtime-env-file> --require-provider --record records/windows-directory.json
+python integrations/openwebui_group_provision.py --check-only
+```
+
+模板校验使用 `--allow-none` 只适用于配置准备阶段。目标部署真正启用目录时，去掉该参数，校验器会要求恰好启用一种目录提供方。再运行组同步预检。脚本需要放在 Open WebUI 后端环境，并设置 `PYTHONPATH=/app/backend`。预检输出应包含模型 ID、组 ID、组名、成员数量和 `"mode": "check"`。通过后再去掉 `--check-only` 执行授权更新，并记录授权更新前后的 `access_grant` 摘要。
 
 ## 1. 目录组和工作台模型
 
@@ -47,6 +62,20 @@
 
 记录字段包括 Windows 版本、Chrome 版本、Open WebUI 版本、目录用户标识、组 ID、案件 ID、模型选择器截图、403 响应和历史会话 URL。
 
+自动化权限夹具可以在 Windows 上运行。
+
+```powershell
+python -m unittest tests.test_cross_platform_acceptance -q
+```
+
+这组测试使用反向代理身份合同验证组成员和组外用户的案件权限。真实目录登录仍需使用目标 Open WebUI 页面完成上述步骤并保存截图。
+
+真实目录现场记录可以同时运行以下命令。`DIRECTORY_USER_ID`、`DIRECTORY_USER_EMAIL`、`CASE_A_ID` 和 `CASE_B_ID` 由目标部署填写。
+
+```powershell
+python integrations/accept_openwebui_directory.py --platform windows --env-file <runtime-env-file> --require-provider --check-scim --user-id DIRECTORY_USER_ID --user-email DIRECTORY_USER_EMAIL --case-id CASE_A_ID --forbidden-case-id CASE_B_ID --record records/windows-directory.json
+```
+
 ## 3. macOS 验收
 
 在目标 macOS 上使用原生 Chrome 和目标部署的 `.command` 入口完成同一组检查。需要额外记录以下项目。
@@ -58,6 +87,14 @@
 - 甲乙账号登录、案件下拉、跨案 403 和历史会话截图
 - Open WebUI 容器或反向代理的实际地址和 CORS 来源
 
+目标 macOS 上可以先运行跨平台恢复测试，再运行原生浏览器测试。
+
+```bash
+python -m unittest tests.test_cross_platform_acceptance -q
+python -m unittest tests.test_macos_chrome_e2e -q
+python integrations/accept_openwebui_directory.py --platform macos --env-file <runtime-env-file> --require-provider --check-scim --user-id DIRECTORY_USER_ID --user-email DIRECTORY_USER_EMAIL --case-id CASE_A_ID --forbidden-case-id CASE_B_ID --record records/macos-directory.json
+```
+
 目标机器不能把 Windows 的测试数据库、浏览器 cookie 或 Open WebUI secret 复制到 macOS。换机前后只迁移工作台备份包和经过审核的 Open WebUI 配置。
 
 ## 4. 换机恢复
@@ -68,6 +105,8 @@
 4. 启动后核对原始文件 SHA-256、导出记录、案件成员和历史任务。
 5. 用甲用户登录并打开原会话，确认引用可回查。用乙用户登录，确认甲案会话不可见，直接打开甲会话 URL 不返回内容。
 6. 将 Open WebUI 组 ID 和模型组级授权重新应用到目标实例。不要把测试容器的用户 UUID 或浏览器 cookie 迁移到目标实例。
+
+换机时单独备份经过审核的 Open WebUI 配置和目录组映射。工作台 ZIP 只负责案件、案件成员、原始文件、研究任务和导出记录。新机器完成目录同步后，重新运行 `openwebui_group_provision.py --check-only`，确认目标组 ID 和成员数量，再应用组级授权。
 
 恢复通过条件是原始文件和导出文件可读，记录数量一致，校验摘要一致，甲乙用户的案件和历史会话隔离保持不变。
 

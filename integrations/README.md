@@ -41,8 +41,11 @@ python platform/launch.py --data-dir data/openwebui --no-browser
 }
 ```
 
-真实部署先接入 LDAP 或 SCIM 目录组，再运行 `openwebui_group_provision.py`。脚本只按组名查找已同步组，确认至少有一个同步成员后，把工作台模型的授权替换为该组的 `read` grant，不接收本地用户 UUID 列表。示例夹具位于 `tests/fixtures/openwebui_directory_group.json`。LDAP 组管理要求启用组属性同步，SCIM 组同步要求使用 Open WebUI 的 `/scim/v2/Groups` 端点。
+真实部署先接入 LDAP 或 SCIM 目录组，再运行 `openwebui_group_provision.py --check-only`。脚本只按组名查找已同步组，确认至少有一个同步成员后，把工作台模型的授权替换为该组的 `read` grant，不接收本地用户 UUID 列表。检查通过后去掉 `--check-only` 应用授权。示例夹具位于 `tests/fixtures/openwebui_directory_group.json`。LDAP 组管理要求启用组属性同步，SCIM 组同步要求使用 Open WebUI 的 `/api/v1/scim/v2/Groups` 端点。
 - Open WebUI v0.14.3 的 LDAP 配置使用 `ENABLE_LDAP`、`LDAP_SERVER_*`、`LDAP_SEARCH_BASE`、`LDAP_APP_DN`、`LDAP_USE_TLS`、`LDAP_CA_CERT_FILE`、`LDAP_VALIDATE_CERT` 和 `LDAP_ATTRIBUTE_FOR_GROUPS` 等环境变量。SCIM 使用 `ENABLE_SCIM=true`、`SCIM_TOKEN` 和 `SCIM_AUTH_PROVIDER`。完整占位模板位于 `integrations/openwebui.directory.env.example`。真实密码、CA 文件和 SCIM Token 必须从密钥管理系统注入。
+- 运行时配置可以先用 `python integrations/validate_directory_config.py --env-file <env-file>` 校验。该校验器要求 LDAP 与 SCIM 只能启用一种，LDAP 必须使用 TLS 和证书校验，SCIM Token 不能保留占位符。
+- 目录配置模板默认关闭 LDAP 和 SCIM。目标部署注入参数后，先运行 `python integrations/validate_directory_config.py --env-file <directory.env>`，它会拒绝同时启用两种协议、关闭 TLS 校验、占位密钥、空组名和不安全的 `LDAP_CIPHERS=ALL`。模板本身可用 `--allow-none` 做静态预检。
+- 现场验收使用 `python integrations/accept_openwebui_directory.py --platform windows|macos --env-file <runtime-env> --require-provider --record <record.json>`。需要验证 SCIM 组时加上 `--check-scim`，需要验证案件可见性时同时传入 `--user-id`、`--user-email`、`--case-id` 和 `--forbidden-case-id`。输出和记录文件只保存状态、数量和案件可见性，不保存 Token。
 - Open WebUI 启用持久化配置时，已有 `config` 表值会覆盖后续环境变量默认值。目标部署重启现有数据卷后，必须通过管理员配置接口或 Settings 页面核对 `ldap.enable`、LDAP 主机、TLS 校验和组属性，不能只修改容器环境变量。
 - LDAP 和 SCIM 连接验收需要记录 TLS 校验、组同步结果、禁用用户行为和组成员变更。当前项目环境没有企业目录端点或凭据，因此只完成配置模板、组级授权脚本和本地目录组夹具，不能将本机夹具当作真实目录登录证据。
 - 案件下拉使用 `GET /openwebui/v1/cases`。普通用户只看到 `case_members` 中包含自己用户 ID 的案件，管理员可以看到全部案件。没有可信身份时，私有案件请求返回 `case_identity_required`。
