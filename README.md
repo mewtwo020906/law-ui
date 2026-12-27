@@ -89,7 +89,30 @@ python3 platform/launch.py --check --no-browser --data-dir "$HOME/LawWorkbenchDa
 - `POST /api/provider`，`POST /api/provider/test`
 - `POST /api/provider/clear-key` 清除当前或指定供应商的内存密钥和密钥引用
 - `POST /api/chat` 保留基础 OpenAI 兼容聊天接口
+- `GET /openwebui/v1/models` 提供 Open WebUI 可选择的 `law-workbench` 模型
+- `POST /openwebui/v1/chat/completions` 提供 OpenAI Chat Completions 适配层，问题从最后一条 user 消息读取
 - `POST /api/echo` 用于链路检查
+
+## Open WebUI 集成试验
+
+Open WebUI 的 OpenAI 连接可以把 API 地址设置为 `http://127.0.0.1:8765/openwebui`，模型选择 `law-workbench`。适配层支持普通 JSON 和简单 SSE 流式响应，案件和安全字段放在请求 `metadata` 中：
+
+```json
+{
+  "model": "law-workbench",
+  "messages": [{"role": "user", "content": "本案的解除条件是什么？"}],
+  "metadata": {
+    "case_id": "case_example",
+    "conversation_id": "conversation_example",
+    "external_allowed": false,
+    "external_confirmed": false
+  }
+}
+```
+
+适配层只调用现有研究流程，不调用裸的 `/api/chat`。响应中的 `x_workbench` 保存任务 ID、案件 ID、真实引用、外发材料和引用防护状态。客户端提交的 `citations` 不会被信任。一个 `conversation_id` 首次绑定案件后不能切换到另一案件。配置 `WORKBENCH_OPENWEBUI_TOKEN` 后，适配端点要求 `Authorization: Bearer <token>`，未配置时保持本机开发模式。
+
+外发必须同时提交 `external_allowed=true`、`external_confirmed=true` 和来自预览结果的 `external_material_ids`。适配层会再次按当前案件检索并校验材料顺序，未确认、跨案件材料、无可靠命中或材料发生变化都会拒绝请求。
 
 ## 本地命令行检索
 
