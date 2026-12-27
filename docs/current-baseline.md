@@ -16,15 +16,15 @@ Open WebUI 集成尚未纳入本基线。后续集成须通过独立的适配层
 | --- | --- |
 | 仓库 | `cross-platform-workbench` |
 | 分支 | `main` |
-| 提交 | `423329f00af9d6232aa546e4d7bfa7dd218bf17a` |
-| 提交说明 | `feat: add cross-platform backup packages` |
-| 提交时间 | 2026-12-27 17:50:36 +08:00 |
+| 提交 | `6407d3510e65ba83c3a448e1f7689c9f31df6930` |
+| 提交说明 | `feat: add cross-platform source bundles` |
+| 提交时间 | 2026-12-27 18:05:55 +08:00 |
 | 工作区状态 | 干净，跟踪 `origin/main` |
 | Python | 3.12.7 |
 | python-docx | 1.2.0 |
 | PyMuPDF | 1.27.2.3 |
 | 测试命令 | `python -m unittest discover -s tests -q` |
-| 最近测试结果 | 139 项，137 项通过，2 项跳过，耗时 112.762 秒 |
+| 最近测试结果 | 145 项，143 项通过，2 项跳过，耗时 117.946 秒 |
 | 浏览器证据 | Windows Chrome 159，Playwright，本地 OpenAI 兼容假服务 |
 
 最近一次测试的完整结果是 `OK (skipped=2)`。两个跳过项分别与 Windows 无法执行 macOS 原生 Chrome 流程和符号链接权限有关。
@@ -74,7 +74,8 @@ Open WebUI 集成尚未纳入本基线。后续集成须通过独立的适配层
 | GAP-07 | 当前资料版本保存抽取正文，原始二进制保存策略尚未决定 | 已完成 | `backend/storage.py`、`backend/server.py`、`tests/test_storage.py`、`tests/test_case_import.py`、`tests/test_api_workbench.py`、`tests/test_backup.py` | 原始字节保存到稳定 `originals` 目录，SQLite 保存相对路径、大小和 SHA-256，支持原件下载和路径隔离 |
 | GAP-08 | 当前浏览器证据使用本地假模型，未连接真实供应商 | 发布闸门 | `docs/browser_e2e_evidence.md` | 取得授权后完成一次真实模型闭环 |
 | GAP-09 | macOS 原生 Chrome 流程在 Windows 上跳过 | 发布闸门 | `tests/test_macos_chrome_e2e.py` | 在目标 macOS 执行同一命令 |
-| GAP-10 | WPS 实际排版、脱敏现场案件、换机恢复和 A 到 H 现场验收未完成 | 发布闸门 | `02_项目资料/`、`03_测试与验收/` | 形成现场记录和签收结论 |
+| GAP-10 | WPS 实际排版、脱敏现场案件、真实 macOS 换机和 A 到 H 现场验收未完成 | 发布闸门 | `02_项目资料/`、`03_测试与验收/` | 形成现场记录和签收结论 |
+| GAP-11 | Windows 和 macOS 的源码包、双击入口和换机路径需要真实目标机器记录 | P1 | `platform/package.py`、`tests/test_packaging.py` | 自动化已覆盖包清单、随机工作目录、Windows `.cmd` 和解包恢复，macOS 原生入口仍需现场执行 |
 
 ### P0-02 已完成
 
@@ -132,6 +133,15 @@ Open WebUI 集成尚未纳入本基线。后续集成须通过独立的适配层
 - 恢复按公开资料和当前案件作用域过滤文件，禁止孤立文件、越界路径和未声明 ZIP 成员进入目标目录。
 - 前端新增 ZIP 迁移包下载与恢复入口，现有 JSON 下载与恢复仍保留。
 
+### P1-04 已完成
+
+- 新增 `platform/package.py`，可分别或同时构建 Windows 和 macOS ZIP 源码包。
+- 包内使用统一的 POSIX 相对路径和 `package-manifest.json`，记录版本、目标平台、文件大小和 SHA-256。用户资料、数据库、导出文件、原件、环境文件、密钥和 Git 元数据不会进入包。
+- `platform/launch.py` 新增 `--data-dir`，统一指定 SQLite、`originals` 和 `exports` 目录，启动时仍从启动器自身路径定位后端和前端。
+- 修正 Windows 启动脚本的虚拟环境路径，并保留 `ZAXI_PYTHON`、系统 Python 和 `py -3.12` 的回退顺序。
+- `tests/test_packaging.py` 覆盖两个目标包的清单哈希和排除规则、从随机工作目录启动、Windows `.cmd` smoke test、macOS shell 入口路径检查，以及解包应用在新数据目录恢复 ZIP 迁移包后再次启动。
+- 当前 Windows 自动化证据已完成。macOS 原生 shell 和 Chrome 仍需要在目标 macOS 执行同一命令并保留现场输出。
+
 ## 5. AC-01 到 AC-12 验收矩阵
 
 状态说明如下。
@@ -142,7 +152,7 @@ Open WebUI 集成尚未纳入本基线。后续集成须通过独立的适配层
 
 | AC | 验收范围 | 当前自动化证据 | 当前手工或真实证据 | 状态 | 下一步 |
 | --- | --- | --- | --- | --- | --- |
-| AC-01 | Windows 启动、前后端健康、退出后无残留进程 | `tests/test_launcher_smoke.py` 覆盖 `--check`、重复启动、端口占用和清理 | 仍需真实双击 `.cmd` 和现场机器验收 | 部分验证 | 在目标 Windows 机器上完成双击启动记录 |
+| AC-01 | Windows 启动、前后端健康、退出后无残留进程 | `tests/test_launcher_smoke.py` 覆盖 `--check`、重复启动、端口占用和清理，`tests/test_packaging.py` 通过真实 `cmd.exe` 调用 `.cmd` | 仍需目标 Windows 双击记录和目标 macOS shell 记录 | 部分验证 | 在两种目标机器上完成双击启动记录 |
 | AC-02 | 配置 OpenAI 兼容服务、连接测试、密钥不落盘 | `tests/test_model_provider.py`、`tests/test_api_workbench.py`、浏览器供应商配置测试覆盖密钥清除、恶意 `key_ref` 和磁盘扫描 | 使用本地确定性假服务，未连接真实供应商 | 部分验证 | 先保留假服务证据，再补真实供应商授权和数据保留确认 |
 | AC-03 | 三份 TXT/MD 批量导入两次，显示新增和重复 | `tests/test_storage.py`、`tests/test_api_workbench.py`、`test_browser_folder_import_and_per_file_results` 覆盖幂等、版本和逐项状态 | Windows Chrome 已验证文件夹批量导入、重复导入和失败文件并行展示 | 已通过 | 后续可补大目录性能和真实用户资料演示 |
 | AC-04 | 文字 PDF 和 DOCX 导入后按独特短语检索，显示页码或段落 | `tests/test_storage.py` 覆盖文字 PDF 页码定位，`tests/test_api_workbench.py` 覆盖导入结果 | 浏览器证据已验证正文定位和引用回查 | 已通过 | 保留扫描 PDF 作为 OCR 边界，不扩大 AC-04 含义 |
@@ -152,7 +162,7 @@ Open WebUI 集成尚未纳入本基线。后续集成须通过独立的适配层
 | AC-08 | 401、429、超时和响应格式错误分类，保留检索且不自动重试 | `tests/test_model_provider.py`、API 测试、浏览器失败测试 | 使用本地假服务模拟故障 | 已通过 | 将无命中和未确认边界纳入同一组安全回归 |
 | AC-09 | 关闭页面后重新打开历史会话，已完成结果可读，未完成状态真实 | 历史筛选、研究流程、恢复和浏览器刷新测试 | 已在 Windows 临时数据库验证 | 已通过 | Open WebUI 采用后确认其会话与后端任务不会重复调用 |
 | AC-10 | 导出可编辑 Word，章节稳定，至少三处引用可回查 | `tests/test_exporter.py`、`tests/test_storage.py`、`tests/test_api_workbench.py`、浏览器研究和 Word 导出测试 | 已用 Python 重新打开 DOCX，未用目标 WPS 实测 | 部分验证 | 完成 WPS 实机检查，并在另一目录或另一台机器验证记录与文件恢复 |
-| AC-11 | 备份和恢复资料、会话、引用，校验失败时拒绝覆盖 | `tests/test_backup.py`、`tests/test_storage.py`、`tests/test_api_workbench.py`、浏览器备份恢复和篡改拒绝测试 | Windows 临时目录已完成 ZIP 换机恢复，macOS 仍需目标机器实测 | 部分验证 | 在目标 macOS 使用同一 ZIP 包恢复并核对原件、Word 导出和记录 |
+| AC-11 | 备份和恢复资料、会话、引用，校验失败时拒绝覆盖 | `tests/test_backup.py`、`tests/test_storage.py`、`tests/test_api_workbench.py`、浏览器备份恢复和篡改拒绝测试，`tests/test_packaging.py` 覆盖解包应用在新数据目录恢复后启动 | Windows 临时目录已完成应用包加迁移包组合验证，macOS 仍需目标机器实测 | 部分验证 | 在目标 macOS 使用同一应用包和 ZIP 包恢复并核对原件、Word 导出和记录 |
 | AC-12 | 法律代码目录只读，文件摘要和修改时间可见且不被修改 | `tests/test_backend.py`、法律代码 manifest 浏览器测试 | Windows 本机已验证，符号链接分支因权限跳过 | 部分验证 | 在有符号链接权限的环境补跑，保留当前跳过原因 |
 
 ## 6. 发布闸门
@@ -180,7 +190,8 @@ Open WebUI 集成尚未纳入本基线。后续集成须通过独立的适配层
 7. 已完成 P1-01 导出记录持久化
 8. 已完成 P1-02 原始文件保存策略
 9. 已完成 P1-03 跨平台备份迁移包
-10. 重新执行 AC-01 到 AC-08
-11. 再开始 Open WebUI 集成试验
+10. 已完成 P1-04 Windows 和 macOS 源码包、启动和换机自动化验收
+11. 重新执行 AC-01 到 AC-08
+12. 再开始 Open WebUI 集成试验
 
 Open WebUI 集成应以当前后端 API 为业务边界。它不能替代案件隔离、引用绑定、外发确认和任务状态保存。

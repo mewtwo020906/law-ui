@@ -22,7 +22,23 @@ python3 platform/launch.py
 python platform/launch.py --check --no-browser
 ```
 
-也可使用现有的 `platform/start_windows.cmd` 或 `platform/start_macos.command`。启动器会分别运行后端和静态前端，并在浏览器打开工作台。
+启动器会从自身所在目录定位项目，因此可以在任意工作目录执行。需要把资料库、原件和导出文件放到指定位置时，可增加 `--data-dir <目录>`。也可使用 `platform/start_windows.cmd` 或 `platform/start_macos.command`。启动器会分别运行后端和静态前端，并在浏览器打开工作台。
+
+## 跨平台源码包
+
+项目提供 Windows 和 macOS 共用的 ZIP 源码包。构建时会写入 `package-manifest.json`，其中包含每个文件的大小和 SHA-256。包内不包含 `data`、`work`、SQLite 文件、`.env`、密钥文件或 Git 元数据。
+
+```powershell
+python platform/package.py --platform all --output-dir dist
+```
+
+将对应 ZIP 解压到目标目录后，Windows 双击 `platform/start_windows.cmd`，macOS 双击 `platform/start_macos.command`，或者使用同一条命令行检查：
+
+```bash
+python3 platform/launch.py --check --no-browser --data-dir "$HOME/LawWorkbenchData"
+```
+
+源码包要求 Python 3.12 或更新版本。PDF、DOCX 和浏览器联调依赖仍按本机需要安装，源码包不会携带虚拟环境或用户资料。
 
 ## 当前已实现
 
@@ -98,7 +114,7 @@ python backend/cli.py --query "公司法" --case-id case_xxx
 python -m unittest discover -s tests -v
 ```
 
-当前测试覆盖后端健康和聊天契约、资料导入与案件隔离、重复和版本、原始文件保存与下载、并发导入、无命中、写法卡、S00–S09 流程、备份恢复、官方历史法源、案例元数据导入、限定学者检索与 PDF 页码、外发失败状态和 Word 导出。`tests/test_e2e_features.py` 使用真实 HTTP 服务串联三项功能和恢复后的再次查询。 本阶段额外覆盖备份整包校验失败拒绝恢复、会话和资料版本软删除以及引用快照保留。
+当前测试覆盖后端健康和聊天契约、资料导入与案件隔离、重复和版本、原始文件保存与下载、并发导入、无命中、写法卡、S00–S09 流程、备份恢复、官方历史法源、案例元数据导入、限定学者检索与 PDF 页码、外发失败状态和 Word 导出。`tests/test_e2e_features.py` 使用真实 HTTP 服务串联三项功能和恢复后的再次查询。本阶段额外覆盖备份整包校验失败拒绝恢复、会话和资料版本软删除、引用快照保留、Windows/macOS 源码包清单、随机工作目录启动和解包后换机恢复。
 
 浏览器联调需要本机安装 Playwright Python 包和 Chrome 或 Edge。安装测试依赖后运行：
 
