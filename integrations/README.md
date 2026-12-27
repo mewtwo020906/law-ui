@@ -42,6 +42,7 @@ python platform/launch.py --data-dir data/openwebui --no-browser
 
 - 本机验收容器使用 `WEBUI_AUTH=true`。创建测试账号时临时打开 `ENABLE_SIGNUP=true`，两个账号均批准为普通 `user`，不把密码写入项目或日志。
 - 由于共享 Pipe 模型默认受 Open WebUI 模型可见性控制，本机验收临时使用 `BYPASS_MODEL_ACCESS_CONTROL=true`。生产环境应改成最小化的函数可见范围配置，并关闭公开注册。
+- Open WebUI 会把函数源码持久化到自己的数据库。更新仓库里的 Pipe 后必须在 Settings → Functions 重新保存或重新导入，否则页面可能继续运行旧版本，导致身份请求头缺失。
 - 给甲用户授予 `ui-case-a`，给乙用户授予 `ui-case-b`。甲用户的 `CASE_ID` 下拉只能出现公开资料和甲案，乙用户只能出现公开资料和乙案。
 - 甲用户访问乙案时页面显示 `403 case_access_denied`。乙用户回答只含乙案材料和来源。
 - 甲用户创建的历史会话可以再次打开。乙用户的侧栏不出现甲会话，直接打开甲会话 URL 会回到新对话页。后端自动化还覆盖同一 `conversation_id` 的同用户重开和跨用户复用拒绝。
