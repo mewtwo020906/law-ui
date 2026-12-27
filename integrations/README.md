@@ -23,9 +23,9 @@ python platform/launch.py --data-dir data/openwebui --no-browser
 - 生产或联调环境必须在 Pipe 的 `WORKBENCH_TOKEN` 和 Open WebUI 进程的 `WORKBENCH_OPENWEBUI_TOKEN` 中使用同一个 Bearer Token。后端只在令牌通过时信任用户身份头，身份字段和可信请求头不一致会返回 `identity_mismatch`。
 - 反向代理必须先完成 Open WebUI 登录，再剥离客户端传入的 `X-OpenWebUI-User-*`，由受信代理重新注入这三个头，并同时附带工作台 Bearer Token。工作台不读取通用的 `X-Forwarded-User`，缺少或错误令牌返回 401，令牌正确但身份缺失返回 403。
 - 生产 Open WebUI 必须使用 `WEBUI_AUTH=true`、`ENABLE_SIGNUP=false`、`ENABLE_LOGIN_FORM=true` 和 `BYPASS_MODEL_ACCESS_CONTROL=false`。`WEBUI_SECRET_KEY` 应由部署密钥管理持久化，不能依赖 `start.sh` 临时生成，否则容器重建会使登录会话失效。`CORS_ALLOW_ORIGIN` 应设置为实际页面地址，不要保留通配符。
-- Pipe 的函数记录和 Pipe 模型是两层数据。`is_global` 只控制函数动作或过滤器的启用范围，不提供模型访问控制。关闭 `BYPASS_MODEL_ACCESS_CONTROL` 后，管理员应在 `/api/v1/models/create` 建立 `law_workbench_case_aware.law-workbench` 模型记录，再只授予目标用户或目标用户组 `read` 权限。不要使用 `user:*`，也不要把函数源码更新当成模型授权更新。
+- Pipe 的函数记录和 Pipe 模型是两层数据。`is_global` 只控制函数动作或过滤器的启用范围，不提供模型访问控制。关闭 `BYPASS_MODEL_ACCESS_CONTROL` 后，管理员应在 `/api/v1/models/create` 建立 `law_workbench_case_aware.law-workbench` 模型记录，再只授予目录用户组 `read` 权限。不要使用 `user:*`，也不要把函数源码更新当成模型授权更新。
 
-管理员创建最小模型记录时，使用实际 manifold ID，并把 `A_USER_ID`、`B_USER_ID` 替换成 Open WebUI 用户 ID。创建后刷新模型列表或重启 Open WebUI，使访问控制缓存重新加载。
+管理员创建最小模型记录时，使用实际 manifold ID。目录同步完成后，把 `principal_type` 设为 `group`，`principal_id` 使用 Open WebUI 中同步出来的组 ID。创建后刷新模型列表或重启 Open WebUI，使访问控制缓存重新加载。
 
 ```json
 {
@@ -36,11 +36,12 @@ python platform/launch.py --data-dir data/openwebui --no-browser
   "params": {},
   "is_active": true,
   "access_grants": [
-    {"principal_type": "user", "principal_id": "A_USER_ID", "permission": "read"},
-    {"principal_type": "user", "principal_id": "B_USER_ID", "permission": "read"}
+    {"principal_type": "group", "principal_id": "DIRECTORY_GROUP_ID", "permission": "read"}
   ]
 }
 ```
+
+真实部署先接入 LDAP 或 SCIM 目录组，再运行 `openwebui_group_provision.py`。脚本只按组名查找已同步组，确认至少有一个同步成员后，把工作台模型的授权替换为该组的 `read` grant，不接收本地用户 UUID 列表。示例夹具位于 `tests/fixtures/openwebui_directory_group.json`。LDAP 组管理要求启用组属性同步，SCIM 组同步要求使用 Open WebUI 的 `/scim/v2/Groups` 端点。
 - 案件下拉使用 `GET /openwebui/v1/cases`。普通用户只看到 `case_members` 中包含自己用户 ID 的案件，管理员可以看到全部案件。没有可信身份时，私有案件请求返回 `case_identity_required`。
 - 案件成员由管理员通过 `POST /api/cases/{case_id}/members` 管理，成员角色包括 `owner`、`editor` 和 `viewer`。普通用户直接选择无权案件时，研究接口返回 `403 case_access_denied`，不会创建任务或调用模型。
 - 新建案件时可以由管理员提交 `owner_user_id`。成员关系会随 ZIP 迁移包备份和恢复。
@@ -61,7 +62,7 @@ python platform/launch.py --data-dir data/openwebui --no-browser
 ### 生产配置收口验收
 
 - 当前 Windows Docker 验收实例使用 `ENABLE_SIGNUP=false` 和 `BYPASS_MODEL_ACCESS_CONTROL=false`。匿名 `POST /api/v1/auths/signup` 返回 403。
-- `model` 表中只为 `law_workbench_case_aware.law-workbench` 建立一条工作台模型记录，所有者是管理员，`access_grant` 仅授予甲、乙两个测试用户 `read`。管理员、甲用户和乙用户的模型过滤与聊天访问检查均通过，未授权普通用户不可见且访问检查拒绝。
+- `model` 表中只为 `law_workbench_case_aware.law-workbench` 建立一条工作台模型记录，所有者是管理员，`access_grant` 仅授予 `legal-research-workbench` 目录组 `read`。甲、乙测试用户属于该组，管理员、甲用户和乙用户的模型过滤与聊天访问检查均通过，未授权普通用户不可见且访问检查拒绝。
 - 反向代理信任边界已验证。无 Bearer Token 返回 401，错误 Token 返回 401，只有通用 `X-Forwarded-User` 返回 403，可信身份头与 metadata 不一致返回 403，跨案件访问返回 403。代理必须先认证并剥离客户端伪造的 `X-OpenWebUI-User-*`，再注入真实身份头和工作台 Token。
 
 ## 双账号登录验收

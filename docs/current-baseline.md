@@ -24,10 +24,10 @@ Open WebUI 集成试验第一轮已纳入本基线。适配层只做 OpenAI 协�
 | python-docx | 1.2.0 |
 | PyMuPDF | 1.27.2.3 |
 | 测试命令 | `python -m unittest discover -s tests -q` |
-| 最近测试结果 | 160 项，160 项通过，2 项跳过，耗时 132.011 秒 |
+| 最近测试结果 | 165 项，162 项通过，3 项跳过，耗时 135.012 秒 |
 | 浏览器证据 | Windows Chrome，Playwright，Open WebUI v0.14.3 Docker 实例，工作台本地 HTTP 服务 |
 
-最近一次测试的完整结果是 `OK (skipped=2)`。两个跳过项分别与 Windows 无法执行 macOS 原生 Chrome 流程和符号链接权限有关。
+最近一次测试的完整结果是 `OK (skipped=3)`。跳过项与 Windows 无法执行 macOS 原生 Chrome 和 macOS 目标部署流程，以及符号链接权限有关。
 
 ## 3. 当前架构
 
@@ -177,14 +177,15 @@ Open WebUI 集成试验第一轮已纳入本基线。适配层只做 OpenAI 协�
 - Pipe 已把 Open WebUI `__user__` 的 `id`、`email` 和 `role` 传到后端，后端将用户 ID 写入 `x_workbench.user_id`，并以同一身份执行案件范围检索和引用绑定。
 - Windows 实时后端已用真实管理员身份创建 `live-user-a` 的甲案成员关系，实时 `/openwebui/v1/cases` 只返回甲案，访问乙案返回 `403`。这验证了页面令牌注入、身份头和成员过滤的联通路径。
 - 成员关系随备份恢复，旧的普通 `/api/cases` 在没有 Open WebUI 身份上下文时保持原有本机管理行为。
-- Windows 本机已完成 A、B 两个密码账号的登录和退出切换。A 用户的历史会话含 `ui-case-a` 材料和来源，B 用户的历史侧栏只显示乙案会话，直接打开 A 会话 URL 会回到新对话页。当前容器使用 `BYPASS_MODEL_ACCESS_CONTROL=false`，通过 `law_workbench_case_aware.law-workbench` 模型记录和 A、B 两条用户级 `read` 授权保留最小可见范围。公开注册已关闭。
+- Windows 本机已完成 A、B 两个密码账号的登录和退出切换。A 用户的历史会话含 `ui-case-a` 材料和来源，B 用户的历史侧栏只显示乙案会话，直接打开 A 会话 URL 会回到新对话页。当前容器使用 `BYPASS_MODEL_ACCESS_CONTROL=false`，通过 `law_workbench_case_aware.law-workbench` 模型记录和 `legal-research-workbench` 目录组的 `read` 授权保留最小可见范围。公开注册已关闭。
 
 ### Open WebUI 生产配置收口已完成
 
 - 当前 Windows Docker 验收实例使用 `WEBUI_AUTH=true`、`ENABLE_SIGNUP=false`、`ENABLE_LOGIN_FORM=true` 和 `BYPASS_MODEL_ACCESS_CONTROL=false`。匿名注册请求返回 403。
-- Open WebUI 的函数记录仍只有 `law_workbench_case_aware`。另建的模型记录使用 manifold 实际 ID `law_workbench_case_aware.law-workbench`，所有者为管理员，`access_grant` 只包含甲、乙测试用户的 `read` 权限。管理员、甲用户和乙用户均可见，未授权普通用户不可见。
+- Open WebUI 的函数记录仍只有 `law_workbench_case_aware`。另建的模型记录使用 manifold 实际 ID `law_workbench_case_aware.law-workbench`，所有者为管理员，`access_grant` 只包含 `legal-research-workbench` 目录组的 `read` 权限。甲、乙测试用户属于该组，管理员、甲用户和乙用户均可见，未授权普通用户不可见。
 - 反向代理信任验收已覆盖无令牌 401、错误令牌 401、通用 `X-Forwarded-User` 伪造 403、身份与 metadata 不一致 403、跨案件访问 403，以及正确身份头和令牌的成员列表访问。
 - 代理必须先完成 Open WebUI 登录，剥离客户端传入的 `X-OpenWebUI-User-*`，再注入真实身份头和工作台 Bearer Token。工作台不读取通用 `X-Forwarded-User`。
+- `docs/openwebui-target-acceptance.md` 记录目标 Windows、macOS 登录、案件权限、历史会话和换机恢复步骤。当前 Windows 使用目录组夹具完成了后端权限与换机恢复测试，真实 LDAP、SCIM 和原生 macOS 登录仍需在目标部署执行。
 
 ## 5. AC-01 到 AC-12 验收矩阵
 
