@@ -103,6 +103,8 @@ class OpenWebUIAdapterTests(unittest.TestCase):
         content = payload["choices"][0]["message"]["content"]
         self.assertIn("OPENWEBUI_CASE_A_TOKEN", content)
         self.assertNotIn("OPENWEBUI_CASE_B_TOKEN", content)
+        self.assertEqual(payload["sources"][0]["source"]["id"], extension["citations"][0]["document_id"])
+        self.assertIn("OPENWEBUI_CASE_A_TOKEN", payload["sources"][0]["document"][0])
 
         status, payload = self.chat("OPENWEBUI_CASE_B_TOKEN", case_id=self.case_b["id"])
         self.assertEqual(status, 200)
@@ -174,6 +176,7 @@ class OpenWebUIAdapterTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIsNone(payload)
         self.assertIn(b"data: [DONE]", raw)
+        self.assertIn(b'"sources"', raw)
         self.assertIn(b"x_workbench", raw)
 
     def test_optional_bearer_token_is_enforced(self) -> None:

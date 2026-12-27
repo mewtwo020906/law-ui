@@ -195,11 +195,36 @@ def _scoped_rows(items: Any, case_id: str | None, field_name: str) -> list[dict[
     return rows
 
 
+def _openwebui_sources(citations: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Map workbench citations to Open WebUI's native sources envelope."""
+    sources: list[dict[str, Any]] = []
+    for citation in citations:
+        document_id = str(citation.get("document_id") or citation.get("passage_id") or "")
+        title = str(citation.get("title") or "工作台资料")
+        text = str(citation.get("text") or "")
+        if not document_id:
+            continue
+        metadata = {
+            "source": title,
+            "name": title,
+            "file_id": document_id,
+            "passage_id": citation.get("passage_id"),
+            "location": citation.get("location"),
+            "case_id": citation.get("case_id"),
+        }
+        sources.append({
+            "source": {"id": document_id, "name": title, "type": "file"},
+            "document": [text],
+            "metadata": [metadata],
+        })
+    return sources
+
+
 def completion_response(task: Mapping[str, Any], request: OpenWebUIChatRequest) -> dict[str, Any]:
     citations = _scoped_rows(task.get("citations"), request.case_id, "citation")
     external_materials = _scoped_rows(task.get("external_materials"), request.case_id, "external material")
     answer_meta = task.get("answer_meta") if isinstance(task.get("answer_meta"), dict) else {}
-    return {
+    response = {
         "id": f"chatcmpl-{task.get('id') or request.request_id}",
         "object": "chat.completion",
         "created": int(time.time()),
@@ -222,24 +247,30 @@ def completion_response(task: Mapping[str, Any], request: OpenWebUIChatRequest) 
             "external_confirmed": bool(task.get("external_confirmed")),
         },
     }
+    sources = _openwebui_sources(citations)
+    if sources:
+        response["sources"] = sources
+    return response
 
 
 def stream_events(completion: Mapping[str, Any]) -> list[dict[str, Any]]:
     choice = completion["choices"][0]
     content = choice["message"]["content"]
-    return [
-        {
+    events: list[dict[str, Any]] = []
+    if completion.get("sources"):
+        events.append({"sources": completion["sources"]})
+    events.append({
             "id": completion["id"], "object": "chat.completion.chunk", "created": completion["created"],
             "model": completion["model"],
             "choices": [{"index": 0, "delta": {"role": "assistant", "content": content}, "finish_reason": None}],
-        },
-        {
+        })
+    events.append({
             "id": completion["id"], "object": "chat.completion.chunk", "created": completion["created"],
             "model": completion["model"],
             "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
             "x_workbench": completion.get("x_workbench", {}),
-        },
-    ]
+        })
+    return events
 
 
 __all__ = [
