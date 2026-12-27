@@ -16,9 +16,9 @@ Open WebUI 集成试验第一轮已纳入本基线。适配层只做 OpenAI 协�
 | --- | --- |
 | 仓库 | `cross-platform-workbench` |
 | 分支 | `main` |
-| 提交 | `d6acef0` |
-| 提交说明 | `feat: connect Open WebUI case-aware page flow` |
-| 提交时间 | 2026-12-27 20:06 +08:00 |
+| 提交 | `2a1d1f2` |
+| 提交说明 | `feat: enforce Open WebUI identity and case ACLs` |
+| 提交时间 | 2026-12-27 20:49 +08:00 |
 | 工作区状态 | 干净，跟踪 `origin/main` |
 | Python | 3.12.7 |
 | python-docx | 1.2.0 |
