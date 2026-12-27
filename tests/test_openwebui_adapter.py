@@ -182,6 +182,25 @@ class OpenWebUIAdapterTests(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertEqual(payload["error"]["code"], "conversation_case_mismatch")
 
+    def test_same_user_can_reopen_history_but_other_user_cannot_reuse_it(self) -> None:
+        conversation = "openwebui-history-user-a"
+        metadata = {"conversation_id": conversation}
+        status, first = self.chat("OPENWEBUI_CASE_A_TOKEN", case_id=self.case_a["id"], metadata=metadata)
+        self.assertEqual(status, 200)
+        self.assertEqual(first["x_workbench"]["case_id"], self.case_a["id"])
+        self.assertEqual(first["x_workbench"]["user_id"], "owui-user-a")
+
+        status, reopened = self.chat("OPENWEBUI_CASE_A_TOKEN", case_id=self.case_a["id"], metadata=metadata)
+        self.assertEqual(status, 200)
+        self.assertEqual(reopened["x_workbench"]["case_id"], self.case_a["id"])
+        self.assertEqual(reopened["x_workbench"]["user_id"], "owui-user-a")
+
+        status, payload = self.chat(
+            "OPENWEBUI_CASE_A_TOKEN", case_id=self.case_a["id"], metadata=metadata, user_id="owui-user-b",
+        )
+        self.assertEqual(status, 403)
+        self.assertEqual(payload["error"]["code"], "case_access_denied")
+
     def test_case_list_is_filtered_for_members_and_admin(self) -> None:
         def list_cases(user_id: str, role: str = "member") -> list[str]:
             status, _, payload = self.call("GET", "/openwebui/v1/cases", headers={

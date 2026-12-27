@@ -36,4 +36,12 @@ python platform/launch.py --data-dir data/openwebui --no-browser
 
 本轮使用 `ghcr.io/open-webui/open-webui:main` 的 Open WebUI v0.14.3 容器在 Windows 本机验证。`ui-case-a` 和 `ui-case-b` 两个案件分别返回各自的私有材料，未观察到跨案件内容混入。目标部署仍需按同样步骤记录用户身份映射、权限策略和真实数据脱敏结果。
 
-自动化验收覆盖成员列表过滤、管理员全量可见、未授权案件 403、身份伪造拒绝、成员管理权限和 Pipe 身份字段映射。当前 Open WebUI 容器使用无登录开发模式，真实多账号登录、用户 ID 记录和生产反向代理信任边界仍需现场复验。
+自动化验收覆盖成员列表过滤、管理员全量可见、未授权案件 403、身份伪造拒绝、成员管理权限和 Pipe 身份字段映射。Windows 本机已完成真实密码账号登录和用户 ID 记录，生产反向代理信任边界仍需现场复验。
+
+## 双账号登录验收
+
+- 本机验收容器使用 `WEBUI_AUTH=true`。创建测试账号时临时打开 `ENABLE_SIGNUP=true`，两个账号均批准为普通 `user`，不把密码写入项目或日志。
+- 由于共享 Pipe 模型默认受 Open WebUI 模型可见性控制，本机验收临时使用 `BYPASS_MODEL_ACCESS_CONTROL=true`。生产环境应改成最小化的函数可见范围配置，并关闭公开注册。
+- 给甲用户授予 `ui-case-a`，给乙用户授予 `ui-case-b`。甲用户的 `CASE_ID` 下拉只能出现公开资料和甲案，乙用户只能出现公开资料和乙案。
+- 甲用户访问乙案时页面显示 `403 case_access_denied`。乙用户回答只含乙案材料和来源。
+- 甲用户创建的历史会话可以再次打开。乙用户的侧栏不出现甲会话，直接打开甲会话 URL 会回到新对话页。后端自动化还覆盖同一 `conversation_id` 的同用户重开和跨用户复用拒绝。
