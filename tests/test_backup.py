@@ -16,6 +16,7 @@ class BackupTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.source = Storage(Path(self.temp.name) / 'source.sqlite')
         self.public_case = self.source.create_case('甲案')
+        self.source.grant_case_access(self.public_case['id'], 'backup-user', 'owner')
         self.source.import_payload({'filename':'public.txt','content':'标题：公开资料\n正文：公共原文证据。'}, visibility='public')
         self.source.import_payload({'filename':'private.txt','content':'标题：私人资料\n正文：私人原文证据。'}, case_id=self.public_case['id'], visibility='private')
         self.source.create_card('证据对照','逐争点列出证据和原文。', source='测试')
@@ -43,6 +44,7 @@ class BackupTests(unittest.TestCase):
     def test_private_backup_requires_explicit_restore_scope(self):
         backup = self.source.export_backup(include_private=True, case_ids=[self.public_case['id']])
         self.assertEqual(len(backup['documents']), 2)
+        self.assertEqual(backup['case_members'][0]['user_id'], 'backup-user')
         target = Storage(Path(self.temp.name) / 'target-private.sqlite')
         try:
             counts = target.restore_backup(backup, include_private=False)
@@ -50,6 +52,7 @@ class BackupTests(unittest.TestCase):
             self.assertEqual(len(target.list_documents()), 1)
             counts = target.restore_backup(backup, include_private=True, case_ids=[self.public_case['id']])
             self.assertEqual(counts['documents_added'], 1)
+            self.assertEqual(target.list_case_access(self.public_case['id'])[0]['user_id'], 'backup-user')
             self.assertEqual(len(target.list_documents(self.public_case['id'])), 2)
         finally:
             target.close()

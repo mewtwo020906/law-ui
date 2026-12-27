@@ -12,6 +12,15 @@ from typing import Any, Mapping
 MODEL_ID = "law-workbench"
 
 
+@dataclass(frozen=True)
+class OpenWebUIIdentity:
+    """Identity asserted by the trusted Pipe-to-workbench boundary."""
+
+    user_id: str | None = None
+    email: str | None = None
+    role: str | None = None
+
+
 class OpenWebUIError(ValueError):
     """A client-facing adapter error with an OpenAI-style error code."""
 
@@ -31,6 +40,9 @@ class OpenWebUIChatRequest:
     external_material_ids: list[str] | None
     steps: list[Any] | None
     conversation_id: str | None
+    user_id: str | None
+    user_email: str | None
+    user_role: str | None
     stream: bool
     request_id: str
 
@@ -45,6 +57,12 @@ class OpenWebUIChatRequest:
             payload["external_material_ids"] = list(self.external_material_ids)
         if self.steps is not None:
             payload["steps"] = self.steps
+        if self.user_id:
+            payload["user_id"] = self.user_id
+        if self.user_email:
+            payload["user_email"] = self.user_email
+        if self.user_role:
+            payload["user_role"] = self.user_role
         return payload
 
 
@@ -92,7 +110,8 @@ def _message_text(content: Any) -> str:
     raise OpenWebUIError("message content must be text", "message_content_invalid")
 
 
-def parse_chat_request(payload: Mapping[str, Any], *, request_id: str | None = None) -> OpenWebUIChatRequest:
+def parse_chat_request(payload: Mapping[str, Any], *, request_id: str | None = None,
+                       identity: OpenWebUIIdentity | None = None) -> OpenWebUIChatRequest:
     if not isinstance(payload, Mapping):
         raise OpenWebUIError("request body must be an object", "request_invalid")
     messages = payload.get("messages")
@@ -140,6 +159,9 @@ def parse_chat_request(payload: Mapping[str, Any], *, request_id: str | None = N
     if raw_steps is not None and not isinstance(raw_steps, list):
         raise OpenWebUIError("steps must be an array", "steps_invalid")
     conversation_id = _optional_text(_field(payload, metadata, "conversation_id", "session_id"), "conversation_id")
+    user_id = identity.user_id if identity else None
+    user_email = identity.email if identity else None
+    user_role = identity.role if identity else None
     stream = _boolean(payload.get("stream"), "stream")
     return OpenWebUIChatRequest(
         model=model,
@@ -150,18 +172,33 @@ def parse_chat_request(payload: Mapping[str, Any], *, request_id: str | None = N
         external_material_ids=material_ids,
         steps=raw_steps,
         conversation_id=conversation_id,
+        user_id=user_id,
+        user_email=user_email,
+        user_role=user_role,
         stream=stream,
         request_id=request_id or f"req-{uuid.uuid4().hex}",
     )
 
 
-def authorize(headers: Mapping[str, str]) -> None:
+def authorize(headers: Mapping[str, str]) -> OpenWebUIIdentity:
     expected = os.environ.get("WORKBENCH_OPENWEBUI_TOKEN", "").strip()
     if not expected:
-        return
+        return OpenWebUIIdentity()
     supplied = headers.get("Authorization", "")
     if supplied != f"Bearer {expected}":
         raise OpenWebUIError("Open WebUI authorization failed", "unauthorized", 401)
+    return OpenWebUIIdentity(
+        user_id=_optional_text(headers.get("X-OpenWebUI-User-ID"), "user_id", max_length=200),
+        email=_optional_text(headers.get("X-OpenWebUI-User-Email"), "user_email", max_length=320),
+        role=_optional_text(headers.get("X-OpenWebUI-User-Role"), "user_role", max_length=40),
+    )
+
+
+def identity_is_trusted(headers: Mapping[str, str]) -> bool:
+    """Return whether a user identity came through the configured shared token boundary."""
+    expected = os.environ.get("WORKBENCH_OPENWEBUI_TOKEN", "").strip()
+    supplied = headers.get("Authorization", "")
+    return bool(expected and supplied == f"Bearer {expected}")
 
 
 def bind_conversation(bindings: dict[str, str], conversation_id: str | None, case_id: str | None) -> None:
@@ -238,6 +275,7 @@ def completion_response(task: Mapping[str, Any], request: OpenWebUIChatRequest) 
         "x_workbench": {
             "task_id": task.get("id"),
             "case_id": request.case_id,
+            "user_id": request.user_id,
             "citation_status": answer_meta.get("citation_status", "not_required"),
             "guard_status": answer_meta.get("guard_status", "passed"),
             "model_call_status": answer_meta.get("model_call_status", "not_requested"),
@@ -274,6 +312,6 @@ def stream_events(completion: Mapping[str, Any]) -> list[dict[str, Any]]:
 
 
 __all__ = [
-    "OpenWebUIChatRequest", "OpenWebUIError", "authorize", "bind_conversation",
-    "completion_response", "models_response", "parse_chat_request", "stream_events",
+    "OpenWebUIChatRequest", "OpenWebUIError", "OpenWebUIIdentity", "authorize", "bind_conversation",
+    "completion_response", "identity_is_trusted", "models_response", "parse_chat_request", "stream_events",
 ]

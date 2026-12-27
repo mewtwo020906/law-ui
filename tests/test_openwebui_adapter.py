@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -36,6 +37,8 @@ class CountingProvider:
 
 class OpenWebUIAdapterTests(unittest.TestCase):
     def setUp(self) -> None:
+        self.token_patch = patch.dict(os.environ, {"WORKBENCH_OPENWEBUI_TOKEN": "adapter-secret"})
+        self.token_patch.start()
         self.temp = tempfile.TemporaryDirectory()
         self.httpd = LocalServer(("127.0.0.1", 0), ApiHandler, db_path=Path(self.temp.name) / "adapter.sqlite")
         self.httpd.provider = CountingProvider()
@@ -53,12 +56,15 @@ class OpenWebUIAdapterTests(unittest.TestCase):
             {"filename": "乙案.txt", "content": "标题：乙案材料\n正文：OPENWEBUI_CASE_B_TOKEN。"},
             case_id=self.case_b["id"], visibility="private",
         )
+        self.httpd.storage.grant_case_access(self.case_a["id"], "owui-user-a", "owner")
+        self.httpd.storage.grant_case_access(self.case_b["id"], "owui-user-b", "owner")
 
     def tearDown(self) -> None:
         self.httpd.shutdown()
         self.httpd.server_close()
         self.thread.join(timeout=2)
         self.temp.cleanup()
+        self.token_patch.stop()
 
     def call(self, method: str, route: str, payload: object | None = None, headers: dict[str, str] | None = None) -> tuple[int, bytes, dict | None]:
         body = None
@@ -75,19 +81,25 @@ class OpenWebUIAdapterTests(unittest.TestCase):
             raw = exc.read()
             return exc.code, raw, json.loads(raw.decode("utf-8")) if "json" in exc.headers.get("Content-Type", "") else None
 
-    def chat(self, question: str, *, case_id: str | None = None, metadata: dict | None = None, **extra: object) -> tuple[int, dict]:
+    def chat(self, question: str, *, case_id: str | None = None, metadata: dict | None = None,
+             user_id: str = "owui-user-a", user_role: str = "member", **extra: object) -> tuple[int, dict]:
         body = {"model": "law-workbench", "messages": [{"role": "user", "content": question}]}
         if case_id is not None:
-            body["metadata"] = {"case_id": case_id, **(metadata or {})}
+            body["metadata"] = {"case_id": case_id, "user_id": user_id, "user_role": user_role, **(metadata or {})}
         elif metadata is not None:
             body["metadata"] = metadata
         body.update(extra)
-        status, _, payload = self.call("POST", "/openwebui/v1/chat/completions", body)
+        status, _, payload = self.call("POST", "/openwebui/v1/chat/completions", body, {
+            "Authorization": "Bearer adapter-secret",
+            "X-OpenWebUI-User-ID": user_id,
+            "X-OpenWebUI-User-Email": f"{user_id}@example.test",
+            "X-OpenWebUI-User-Role": user_role,
+        })
         self.assertIsNotNone(payload)
         return status, payload
 
     def test_models_endpoint_exposes_one_workbench_model(self) -> None:
-        status, _, payload = self.call("GET", "/openwebui/v1/models")
+        status, _, payload = self.call("GET", "/openwebui/v1/models", headers={"Authorization": "Bearer adapter-secret"})
         self.assertEqual(status, 200)
         self.assertEqual(payload["object"], "list")
         self.assertEqual([item["id"] for item in payload["data"]], ["law-workbench"])
@@ -106,11 +118,14 @@ class OpenWebUIAdapterTests(unittest.TestCase):
         self.assertEqual(payload["sources"][0]["source"]["id"], extension["citations"][0]["document_id"])
         self.assertIn("OPENWEBUI_CASE_A_TOKEN", payload["sources"][0]["document"][0])
 
-        status, payload = self.chat("OPENWEBUI_CASE_B_TOKEN", case_id=self.case_b["id"])
+        status, payload = self.chat("OPENWEBUI_CASE_B_TOKEN", case_id=self.case_b["id"], user_id="owui-user-b")
         self.assertEqual(status, 200)
         self.assertEqual(payload["x_workbench"]["case_id"], self.case_b["id"])
         self.assertTrue(all(item["case_id"] == self.case_b["id"] for item in payload["x_workbench"]["citations"]))
         self.assertNotIn("OPENWEBUI_CASE_A_TOKEN", payload["choices"][0]["message"]["content"])
+        status, payload = self.chat("OPENWEBUI_CASE_B_TOKEN", case_id=self.case_b["id"], user_id="owui-user-a")
+        self.assertEqual(status, 403)
+        self.assertEqual(payload["error"]["code"], "case_access_denied")
 
     def test_external_material_ids_must_match_current_case_preview(self) -> None:
         a_hit = self.httpd.storage.search("OPENWEBUI_CASE_A_TOKEN", case_id=self.case_a["id"])["hits"][0]
@@ -163,16 +178,83 @@ class OpenWebUIAdapterTests(unittest.TestCase):
         conversation = "openwebui-conversation-1"
         status, _ = self.chat("OPENWEBUI_CASE_A_TOKEN", case_id=self.case_a["id"], metadata={"conversation_id": conversation})
         self.assertEqual(status, 200)
-        status, payload = self.chat("OPENWEBUI_CASE_B_TOKEN", case_id=self.case_b["id"], metadata={"conversation_id": conversation})
+        status, payload = self.chat("OPENWEBUI_CASE_B_TOKEN", case_id=self.case_b["id"], metadata={"conversation_id": conversation}, user_id="owui-user-b")
         self.assertEqual(status, 400)
         self.assertEqual(payload["error"]["code"], "conversation_case_mismatch")
+
+    def test_case_list_is_filtered_for_members_and_admin(self) -> None:
+        def list_cases(user_id: str, role: str = "member") -> list[str]:
+            status, _, payload = self.call("GET", "/openwebui/v1/cases", headers={
+                "Authorization": "Bearer adapter-secret",
+                "X-OpenWebUI-User-ID": user_id,
+                "X-OpenWebUI-User-Role": role,
+            })
+            self.assertEqual(status, 200)
+            return [item["id"] for item in payload["cases"]]
+
+        self.assertEqual(list_cases("owui-user-a"), [self.case_a["id"]])
+        self.assertEqual(list_cases("owui-user-b"), [self.case_b["id"]])
+        self.assertEqual(set(list_cases("owui-admin", "admin")), {self.case_a["id"], self.case_b["id"]})
+        status, payload = self.chat("OPENWEBUI_CASE_A_TOKEN", case_id=self.case_a["id"], user_id="owui-admin", user_role="admin")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["x_workbench"]["user_id"], "owui-admin")
+
+    def test_private_case_rejects_untrusted_or_mismatched_identity(self) -> None:
+        with patch.dict(os.environ, {}, clear=True):
+            status, _, payload = self.call("POST", "/openwebui/v1/chat/completions", {
+                "model": "law-workbench", "messages": [{"role": "user", "content": "OPENWEBUI_CASE_A_TOKEN"}],
+                "metadata": {"case_id": self.case_a["id"], "user_id": "owui-user-a"},
+            })
+        self.assertEqual(status, 403)
+        self.assertEqual(payload["error"]["code"], "identity_untrusted")
+
+        status, _, payload = self.call("POST", "/openwebui/v1/chat/completions", {
+            "model": "law-workbench", "messages": [{"role": "user", "content": "OPENWEBUI_CASE_A_TOKEN"}],
+            "metadata": {"case_id": self.case_a["id"], "user_id": "owui-user-b"},
+        }, {
+            "Authorization": "Bearer adapter-secret", "X-OpenWebUI-User-ID": "owui-user-a",
+            "X-OpenWebUI-User-Role": "member",
+        })
+        self.assertEqual(status, 403)
+        self.assertEqual(payload["error"]["code"], "identity_mismatch")
+
+    def test_case_membership_management_requires_admin_identity(self) -> None:
+        member_headers = {
+            "Authorization": "Bearer adapter-secret",
+            "X-OpenWebUI-User-ID": "owui-user-a",
+            "X-OpenWebUI-User-Role": "member",
+        }
+        status, _, payload = self.call("GET", f"/api/cases/{self.case_a['id']}/members", headers=member_headers)
+        self.assertEqual(status, 403)
+        self.assertEqual(payload["error"]["code"], "case_members_forbidden")
+
+        admin_headers = {
+            "Authorization": "Bearer adapter-secret",
+            "X-OpenWebUI-User-ID": "owui-admin",
+            "X-OpenWebUI-User-Role": "admin",
+        }
+        status, _, payload = self.call("POST", f"/api/cases/{self.case_a['id']}/members", {
+            "user_id": "owui-user-b", "role": "viewer",
+        }, admin_headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["member"]["role"], "viewer")
+        status, _, payload = self.call("GET", f"/api/cases/{self.case_a['id']}/members", headers=admin_headers)
+        self.assertEqual(status, 200)
+        self.assertEqual({row["user_id"] for row in payload["members"]}, {"owui-user-a", "owui-user-b"})
+
+        status, _, payload = self.call("GET", "/api/cases")
+        self.assertEqual(status, 200)
+        self.assertEqual({row["id"] for row in payload["cases"]}, {self.case_a["id"], self.case_b["id"]})
+        status, _, payload = self.call("GET", "/api/cases", headers={"Authorization": "Bearer adapter-secret"})
+        self.assertEqual(status, 403)
+        self.assertEqual(payload["error"]["code"], "case_identity_required")
 
     def test_stream_response_keeps_workbench_extension(self) -> None:
         status, raw, payload = self.call("POST", "/openwebui/v1/chat/completions", {
             "model": "law-workbench", "stream": True,
             "messages": [{"role": "user", "content": "OPENWEBUI_CASE_A_TOKEN"}],
             "metadata": {"case_id": self.case_a["id"]},
-        })
+        }, {"Authorization": "Bearer adapter-secret", "X-OpenWebUI-User-ID": "owui-user-a", "X-OpenWebUI-User-Role": "member"})
         self.assertEqual(status, 200)
         self.assertIsNone(payload)
         self.assertIn(b"data: [DONE]", raw)
@@ -184,7 +266,9 @@ class OpenWebUIAdapterTests(unittest.TestCase):
             status, _, payload = self.call("GET", "/openwebui/v1/models")
             self.assertEqual(status, 401)
             self.assertEqual(payload["error"]["code"], "unauthorized")
-            status, _, payload = self.call("GET", "/openwebui/v1/models", {"ignored": True}, {"Authorization": "Bearer adapter-secret"})
+            status, _, payload = self.call(
+                "GET", "/openwebui/v1/models", headers={"Authorization": "Bearer adapter-secret"},
+            )
             self.assertEqual(status, 200)
             self.assertEqual(payload["data"][0]["id"], "law-workbench")
 

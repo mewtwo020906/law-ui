@@ -24,7 +24,7 @@ Open WebUI 集成试验第一轮已纳入本基线。适配层只做 OpenAI 协�
 | python-docx | 1.2.0 |
 | PyMuPDF | 1.27.2.3 |
 | 测试命令 | `python -m unittest discover -s tests -q` |
-| 最近测试结果 | 155 项，153 项通过，2 项跳过，耗时 124.886 秒 |
+| 最近测试结果 | 158 项，156 项通过，2 项跳过，耗时 127.335 秒 |
 | 浏览器证据 | Windows Chrome 159，Playwright，Open WebUI v0.14.3 Docker 实例，工作台本地 HTTP 服务 |
 
 最近一次测试的完整结果是 `OK (skipped=2)`。两个跳过项分别与 Windows 无法执行 macOS 原生 Chrome 流程和符号链接权限有关。
@@ -78,7 +78,7 @@ Open WebUI 集成试验第一轮已纳入本基线。适配层只做 OpenAI 协�
 | GAP-09 | macOS 原生 Chrome 流程在 Windows 上跳过 | 发布闸门 | `tests/test_macos_chrome_e2e.py` | 在目标 macOS 执行同一命令 |
 | GAP-10 | WPS 实际排版、脱敏现场案件、真实 macOS 换机和 A 到 H 现场验收未完成 | 发布闸门 | `02_项目资料/`、`03_测试与验收/` | 形成现场记录和签收结论 |
 | GAP-11 | Windows 和 macOS 的源码包、双击入口和换机路径需要真实目标机器记录 | P1 | `platform/package.py`、`tests/test_packaging.py` | 自动化已覆盖包清单、随机工作目录、Windows `.cmd` 和解包恢复，macOS 原生入口仍需现场执行 |
-| GAP-12 | Open WebUI 用户身份映射和多用户权限尚未完成，页面 Pipe 已在本机实例联调 | P1 | `backend/openwebui_adapter.py`、`integrations/openwebui_law_workbench_pipe.py`、`tests/test_openwebui_adapter.py`、`tests/test_openwebui_pipe.py` | 目标部署仍需验证登录身份、权限映射、密钥注入和多用户案件可见范围 |
+| GAP-12 | Open WebUI 目标部署的真实登录身份、反向代理信任和多用户现场验收仍未完成 | 发布闸门 | `backend/openwebui_adapter.py`、`backend/storage.py`、`integrations/openwebui_law_workbench_pipe.py`、`tests/test_openwebui_adapter.py`、`tests/test_openwebui_pipe.py` | 本机已完成身份映射、`case_members`、成员过滤和 403 边界。目标部署需记录真实用户 ID、共享令牌注入和多用户可见范围 |
 
 ### P0-02 已完成
 
@@ -158,6 +158,9 @@ Open WebUI 集成试验第一轮已纳入本基线。适配层只做 OpenAI 协�
 - 会话绑定当前保存在后端进程内存中，后端重启后需要由 Open WebUI 重新建立会话绑定。
 - `tests/test_openwebui_adapter.py` 覆盖案件隔离、引用绑定、伪造引用忽略、跨案材料拒绝、无命中外发拒绝、确认边界、会话换案、SSE 和可选令牌。
 - `integrations/openwebui_law_workbench_pipe.py` 支持动态 `CASE_ID` 下拉、`metadata.case_id`、会话标识、流式代理、原生 `sources` 和页面来源段落。`tests/test_openwebui_pipe.py` 覆盖动态案件列表、案件绑定、引用和 SSE。
+- `__user__` 的 `id`、`email` 和 `role` 会进入 Pipe 请求 metadata，并通过 `X-OpenWebUI-User-*` 请求头传给工作台。`WORKBENCH_OPENWEBUI_TOKEN` 通过后才信任这些身份头，metadata 与可信请求头不一致时返回 `identity_mismatch`。
+- 新增 `case_members` 表和 `/openwebui/v1/cases`。普通用户只能看到成员案件，管理员可以查看全部案件。研究请求会在创建任务前检查案件成员关系，无权限时返回 `403 case_access_denied`。
+- 管理员可以通过 `/api/cases/{case_id}/members` 管理 `owner`、`editor` 和 `viewer` 成员，成员关系纳入 ZIP 迁移包。`tests/test_openwebui_adapter.py` 覆盖用户列表过滤、管理员全量可见、未授权案件、可信身份伪造、成员管理和公共 API 兼容边界。
 
 ### Open WebUI 页面联调已完成
 
@@ -165,7 +168,16 @@ Open WebUI 集成试验第一轮已纳入本基线。适配层只做 OpenAI 协�
 - Settings → Functions 导入并启用 `法律研究工作台` Pipe。模型控件中的 `CASE_ID` 动态下拉显示公开资料、页面联调甲案和页面联调乙案。
 - 甲案页面会话返回 `ui-case-a` 私有材料和来源段落。乙案新会话只返回 `ui-case-b` 私有材料，未出现甲案内容。
 - 页面请求使用 Open WebUI 的 `base_user_prompt`、`chat_id` 和流式响应路径。后端 `x_workbench.case_id`、结构化 `sources` 和完成状态已通过本机 HTTP 与页面结果交叉核对。
-- 当前证据覆盖单用户本机实例。多用户身份映射、生产登录、真实模型和脱敏资料仍属于发布闸门。
+- 当前页面实例仍使用 `WEBUI_AUTH=false`，已确认真实页面的管理员 `__user__.id` 和 `role` 会进入 Pipe，`CASE_ID` 下拉可正常加载。两个账号的页面切换、生产登录、真实模型和脱敏资料仍属于发布闸门。
+
+### Open WebUI 身份与案件权限验收已完成
+
+- 自动化测试为用户 A 和用户 B 分配不同 `case_members`，分别验证案件下拉只显示有权案件，用户 A 选择用户 B 的案件时在研究前得到 `403 case_access_denied`。
+- 管理员身份可以查看全部案件并管理成员。没有 Bearer Token 的身份字段被拒绝，可信请求头与 metadata 不一致时返回 `identity_mismatch`。
+- Pipe 已把 Open WebUI `__user__` 的 `id`、`email` 和 `role` 传到后端，后端将用户 ID 写入 `x_workbench.user_id`，并以同一身份执行案件范围检索和引用绑定。
+- Windows 实时后端已用真实管理员身份创建 `live-user-a` 的甲案成员关系，实时 `/openwebui/v1/cases` 只返回甲案，访问乙案返回 `403`。这验证了页面令牌注入、身份头和成员过滤的联通路径。
+- 成员关系随备份恢复，旧的普通 `/api/cases` 在没有 Open WebUI 身份上下文时保持原有本机管理行为。
+- 本机 Open WebUI 容器仍为无登录开发模式，尚未完成两个真实登录账号的页面切换、反向代理可信头配置和生产身份映射记录。
 
 ## 5. AC-01 到 AC-12 验收矩阵
 
@@ -183,9 +195,9 @@ Open WebUI 集成试验第一轮已纳入本基线。适配层只做 OpenAI 协�
 | AC-04 | 文字 PDF 和 DOCX 导入后按独特短语检索，显示页码或段落 | `tests/test_storage.py` 覆盖文字 PDF 页码定位，`tests/test_api_workbench.py` 覆盖导入结果 | 浏览器证据已验证正文定位和引用回查 | 已通过 | 保留扫描 PDF 作为 OCR 边界，不扩大 AC-04 含义 |
 | AC-05 | 对未预置答案的问题进行研究，引用当前材料，未引用内容待核 | `tests/test_answer_guard.py`、`tests/test_api_workbench.py`、`tests/test_exporter.py` 覆盖反方结构和待核导出 | 使用本地确定性假服务 | 部分验证 | 在真实供应商环境复核复杂问题的事实、法源、分析、反方和待核断言 |
 | AC-06 | 外发关闭时不发送外部请求，本地检索仍可用 | `tests/test_api_workbench.py` 和浏览器研究流程测试覆盖 `external_allowed=false`，新增无可靠命中外发阻断 | 当前证据为本地 HTTP 服务和假模型 | 已通过 | 在真实供应商环境复核授权范围和数据保留 |
-| AC-07 | 甲乙两案隔离，乙案内容不进入甲案回答、外发清单和 Word | `test_browser_case_isolation_for_documents_search_and_research`、外发清单测试、`tests/test_openwebui_adapter.py`、`tests/test_openwebui_pipe.py` | Windows 本机真实 Open WebUI 页面分别选择甲案和乙案，页面只显示当前案件材料 | 部分验证 | 在目标部署重跑隔离场景并核对多用户权限 |
+| AC-07 | 甲乙两案隔离，乙案内容不进入甲案回答、外发清单和 Word | `test_browser_case_isolation_for_documents_search_and_research`、外发清单测试、`tests/test_openwebui_adapter.py`、`tests/test_openwebui_pipe.py` | Windows 本机真实 Open WebUI 页面分别选择甲案和乙案，自动化补充用户 A/B 成员过滤、越权 403 和管理员全量可见 | 部分验证 | 在目标部署使用两个真实登录账号重跑隔离场景并核对多用户权限 |
 | AC-08 | 401、429、超时和响应格式错误分类，保留检索且不自动重试 | `tests/test_model_provider.py`、API 测试、浏览器失败测试 | 使用本地假服务模拟故障 | 已通过 | 将无命中和未确认边界纳入同一组安全回归 |
-| AC-09 | 关闭页面后重新打开历史会话，已完成结果可读，未完成状态真实 | 历史筛选、研究流程、恢复和浏览器刷新测试，适配层覆盖 `conversation_id` 案件绑定 | Windows 本机 Open WebUI 页面已完成流式回答和来源显示，页面重开与多用户历史仍需补证 | 部分验证 | 在真实 Open WebUI 重开会话并核对任务 ID、案件 ID、来源和权限 |
+| AC-09 | 关闭页面后重新打开历史会话，已完成结果可读，未完成状态真实 | 历史筛选、研究流程、恢复和浏览器刷新测试，适配层覆盖 `conversation_id` 案件绑定，身份与案件权限测试覆盖成员关系 | Windows 本机 Open WebUI 页面已完成流式回答和来源显示，权限自动化已覆盖。真实多用户历史会话仍需补证 | 部分验证 | 使用两个真实登录账号重开会话并核对任务 ID、案件 ID、来源和权限 |
 | AC-10 | 导出可编辑 Word，章节稳定，至少三处引用可回查 | `tests/test_exporter.py`、`tests/test_storage.py`、`tests/test_api_workbench.py`、浏览器研究和 Word 导出测试 | 已用 Python 重新打开 DOCX，未用目标 WPS 实测 | 部分验证 | 完成 WPS 实机检查，并在另一目录或另一台机器验证记录与文件恢复 |
 | AC-11 | 备份和恢复资料、会话、引用，校验失败时拒绝覆盖 | `tests/test_backup.py`、`tests/test_storage.py`、`tests/test_api_workbench.py`、浏览器备份恢复和篡改拒绝测试，`tests/test_packaging.py` 覆盖解包应用在新数据目录恢复后启动 | Windows 临时目录已完成应用包加迁移包组合验证，macOS 仍需目标机器实测 | 部分验证 | 在目标 macOS 使用同一应用包和 ZIP 包恢复并核对原件、Word 导出和记录 |
 | AC-12 | 法律代码目录只读，文件摘要和修改时间可见且不被修改 | `tests/test_backend.py`、法律代码 manifest 浏览器测试 | Windows 本机已验证，符号链接分支因权限跳过 | 部分验证 | 在有符号链接权限的环境补跑，保留当前跳过原因 |
@@ -219,6 +231,7 @@ Open WebUI 集成试验第一轮已纳入本基线。适配层只做 OpenAI 协�
 11. 重新执行 AC-01 到 AC-08
 12. 已完成 Open WebUI 适配层第一轮边界试验
 13. 已在 Windows 本机真实 Open WebUI 页面完成案件选择、`metadata.case_id`、来源显示和流式响应联调
-14. 在目标部署补充 Open WebUI 登录身份映射、多用户权限和历史会话验收
+14. 已完成 Open WebUI 身份映射、`case_members` 和案件权限自动化验收
+15. 在目标部署补充真实登录身份映射、多用户权限和历史会话验收
 
 Open WebUI 集成应以当前后端 API 为业务边界。它不能替代案件隔离、引用绑定、外发确认和任务状态保存。

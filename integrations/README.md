@@ -17,6 +17,14 @@ python platform/launch.py --data-dir data/openwebui --no-browser
 - `WORKBENCH_BRIDGE_ROOT` 用于动态读取案件下拉列表。Docker 联调时默认值已经指向 `host.docker.internal:8765`。
 - 选择 `法律研究工作台` 后，在模型控件中选择 `CASE_ID`。每个新会话都应先固定案件，再提交问题。
 
+## 多用户身份和案件权限
+
+- Open WebUI 会把 `__user__` 中的 `id`、`email` 和 `role` 传给 Pipe。Pipe 将这些字段放入请求 `metadata`，并发送为 `X-OpenWebUI-User-ID`、`X-OpenWebUI-User-Email` 和 `X-OpenWebUI-User-Role` 请求头。
+- 生产或联调环境必须在 Pipe 的 `WORKBENCH_TOKEN` 和 Open WebUI 进程的 `WORKBENCH_OPENWEBUI_TOKEN` 中使用同一个 Bearer Token。后端只在令牌通过时信任用户身份头，身份字段和可信请求头不一致会返回 `identity_mismatch`。
+- 案件下拉使用 `GET /openwebui/v1/cases`。普通用户只看到 `case_members` 中包含自己用户 ID 的案件，管理员可以看到全部案件。没有可信身份时，私有案件请求返回 `case_identity_required`。
+- 案件成员由管理员通过 `POST /api/cases/{case_id}/members` 管理，成员角色包括 `owner`、`editor` 和 `viewer`。普通用户直接选择无权案件时，研究接口返回 `403 case_access_denied`，不会创建任务或调用模型。
+- 新建案件时可以由管理员提交 `owner_user_id`。成员关系会随 ZIP 迁移包备份和恢复。
+
 ## 页面行为
 
 - Pipe 从 `__metadata__.base_user_prompt` 读取用户问题，并把 `chat_id` 或 `session_id` 转成 `metadata.conversation_id`。
@@ -27,3 +35,5 @@ python platform/launch.py --data-dir data/openwebui --no-browser
 ## 当前验证
 
 本轮使用 `ghcr.io/open-webui/open-webui:main` 的 Open WebUI v0.14.3 容器在 Windows 本机验证。`ui-case-a` 和 `ui-case-b` 两个案件分别返回各自的私有材料，未观察到跨案件内容混入。目标部署仍需按同样步骤记录用户身份映射、权限策略和真实数据脱敏结果。
+
+自动化验收覆盖成员列表过滤、管理员全量可见、未授权案件 403、身份伪造拒绝、成员管理权限和 Pipe 身份字段映射。当前 Open WebUI 容器使用无登录开发模式，真实多账号登录、用户 ID 记录和生产反向代理信任边界仍需现场复验。

@@ -47,6 +47,14 @@ def _user_valve(user: dict, name: str, default: Any = None) -> Any:
     return default
 
 
+def _user_identity(user: dict | None, name: str) -> str:
+    if isinstance(user, dict):
+        value = user.get(name)
+    else:
+        value = getattr(user, name, None)
+    return str(value).strip() if value is not None else ""
+
+
 def _source_markup(extension: dict) -> str:
     citations = extension.get("citations") if isinstance(extension, dict) else []
     if not isinstance(citations, list) or not citations:
@@ -114,7 +122,21 @@ class Pipe:
         def list_cases(cls, __user__=None) -> list[dict[str, str]]:
             """Populate the Open WebUI chat control from the local case list."""
             try:
-                response = httpx.get(f"{_bridge_root()}/api/cases", timeout=3)
+                params = {}
+                user_id = _user_identity(__user__, "id")
+                if user_id:
+                    params["user_id"] = user_id
+                headers = {}
+                token = os.environ.get("WORKBENCH_OPENWEBUI_TOKEN", "").strip()
+                if token:
+                    headers["Authorization"] = f"Bearer {token}"
+                identity_headers = {
+                    "X-OpenWebUI-User-ID": user_id,
+                    "X-OpenWebUI-User-Email": _user_identity(__user__, "email"),
+                    "X-OpenWebUI-User-Role": _user_identity(__user__, "role"),
+                }
+                headers.update({key: value for key, value in identity_headers.items() if value})
+                response = httpx.get(f"{_bridge_root()}/openwebui/v1/cases", headers=headers, timeout=3)
                 response.raise_for_status()
                 cases = response.json().get("cases", [])
             except (httpx.HTTPError, ValueError, TypeError):
@@ -131,10 +153,16 @@ class Pipe:
     async def pipes(self) -> list[dict[str, str]]:
         return [{"id": "law-workbench", "name": "法律研究工作台"}]
 
-    def _headers(self) -> dict[str, str]:
+    def _headers(self, user: dict | None = None) -> dict[str, str]:
         headers = {"Content-Type": "application/json"}
         if self.valves.WORKBENCH_TOKEN.strip():
             headers["Authorization"] = f"Bearer {self.valves.WORKBENCH_TOKEN.strip()}"
+        identity_headers = {
+            "X-OpenWebUI-User-ID": _user_identity(user, "id"),
+            "X-OpenWebUI-User-Email": _user_identity(user, "email"),
+            "X-OpenWebUI-User-Role": _user_identity(user, "role"),
+        }
+        headers.update({key: value for key, value in identity_headers.items() if value})
         return headers
 
     def _payload(self, body: dict, user: dict, metadata: dict | None) -> dict:
@@ -146,6 +174,9 @@ class Pipe:
         conversation_id = None
         if isinstance(metadata, dict):
             conversation_id = metadata.get("chat_id") or metadata.get("session_id")
+        user_id = _user_identity(user, "id")
+        user_email = _user_identity(user, "email")
+        user_role = _user_identity(user, "role")
         payload = {
             "model": "law-workbench",
             "messages": [{"role": "user", "content": _metadata_prompt(body, metadata)}],
@@ -155,6 +186,9 @@ class Pipe:
                 "conversation_id": conversation_id,
                 "external_allowed": external_allowed,
                 "external_confirmed": external_confirmed,
+                "user_id": user_id or None,
+                "user_email": user_email or None,
+                "user_role": user_role or None,
             },
         }
         if material_ids:
@@ -184,11 +218,11 @@ class Pipe:
                     pass
             yield line + "\n\n"
 
-    async def _stream_request(self, payload: dict) -> AsyncGenerator[str, None]:
+    async def _stream_request(self, payload: dict, user: dict | None = None) -> AsyncGenerator[str, None]:
         async with httpx.AsyncClient(timeout=1800) as client:
             async with client.stream(
                 "POST", f"{self.valves.WORKBENCH_BASE_URL.rstrip('/')}/v1/chat/completions",
-                headers=self._headers(), json=payload,
+                headers=self._headers(user), json=payload,
             ) as response:
                 if response.status_code >= 400:
                     detail = await response.aread()
@@ -199,11 +233,11 @@ class Pipe:
     async def pipe(self, body: dict, __user__: dict, __metadata__: dict = None, __request__=None):
         payload = self._payload(body, __user__ or {}, __metadata__ or {})
         if payload["stream"]:
-            return self._stream_request(payload)
+            return self._stream_request(payload, __user__ or {})
         async with httpx.AsyncClient(timeout=1800) as client:
             response = await client.post(
                 f"{self.valves.WORKBENCH_BASE_URL.rstrip('/')}/v1/chat/completions",
-                headers=self._headers(), json=payload,
+                headers=self._headers(__user__ or {}), json=payload,
             )
             if response.status_code >= 400:
                 detail = response.text

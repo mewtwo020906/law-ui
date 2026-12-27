@@ -172,6 +172,13 @@ class Storage:
         CREATE TABLE IF NOT EXISTS cases (
           id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS case_members (
+          case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
+          user_id TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'viewer',
+          created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+          PRIMARY KEY(case_id, user_id)
+        );
+        CREATE INDEX IF NOT EXISTS case_members_user_idx ON case_members(user_id, case_id);
         CREATE TABLE IF NOT EXISTS documents (
           id TEXT PRIMARY KEY, case_id TEXT REFERENCES cases(id), visibility TEXT NOT NULL,
           title TEXT NOT NULL, category TEXT, source TEXT, url TEXT, published_at TEXT,
@@ -291,17 +298,70 @@ class Storage:
         self.db.close()
 
     @_synchronised
-    def list_cases(self) -> list[dict[str, Any]]:
-        rows = self.db.execute("SELECT id,name,created_at FROM cases ORDER BY created_at").fetchall()
+    def list_cases(self, user_id: str | None = None, user_role: str | None = None) -> list[dict[str, Any]]:
+        if user_role == "admin":
+            rows = self.db.execute("SELECT id,name,created_at FROM cases ORDER BY created_at").fetchall()
+        elif user_id:
+            rows = self.db.execute(
+                "SELECT c.id,c.name,c.created_at FROM cases c JOIN case_members m ON m.case_id=c.id "
+                "WHERE m.user_id=? ORDER BY c.created_at", (user_id,)
+            ).fetchall()
+        else:
+            rows = self.db.execute("SELECT id,name,created_at FROM cases ORDER BY created_at").fetchall()
         return [dict(row) for row in rows]
 
     @_synchronised
-    def create_case(self, name: str, case_id: str | None = None) -> dict[str, Any]:
+    def create_case(self, name: str, case_id: str | None = None, *, owner_user_id: str | None = None) -> dict[str, Any]:
         name = _clean(name, 120) or "未命名案件"
         case_id = _clean(case_id, 80) or _id("case")
         with self.db:
             self.db.execute("INSERT INTO cases(id,name,created_at) VALUES(?,?,?)", (case_id, name, now()))
+            if _clean(owner_user_id, 200):
+                timestamp = now()
+                self.db.execute(
+                    "INSERT INTO case_members(case_id,user_id,role,created_at,updated_at) VALUES(?,?,?,?,?)",
+                    (case_id, _clean(owner_user_id, 200), "owner", timestamp, timestamp),
+                )
         return {"id": case_id, "name": name}
+
+    @_synchronised
+    def grant_case_access(self, case_id: str, user_id: str, role: str = "viewer") -> dict[str, Any]:
+        case_id = _clean(case_id, 80) or ""
+        user_id = _clean(user_id, 200) or ""
+        role = _clean(role, 40) or "viewer"
+        if role not in {"owner", "editor", "viewer"}:
+            raise ValueError("案件成员角色无效")
+        if not self.db.execute("SELECT 1 FROM cases WHERE id=?", (case_id,)).fetchone():
+            raise ValueError("案件不存在")
+        timestamp = now()
+        with self.db:
+            self.db.execute(
+                "INSERT INTO case_members(case_id,user_id,role,created_at,updated_at) VALUES(?,?,?,?,?) "
+                "ON CONFLICT(case_id,user_id) DO UPDATE SET role=excluded.role,updated_at=excluded.updated_at",
+                (case_id, user_id, role, timestamp, timestamp),
+            )
+        return {"case_id": case_id, "user_id": user_id, "role": role}
+
+    @_synchronised
+    def list_case_access(self, case_id: str) -> list[dict[str, Any]]:
+        rows = self.db.execute(
+            "SELECT case_id,user_id,role,created_at,updated_at FROM case_members WHERE case_id=? ORDER BY user_id",
+            (case_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    @_synchronised
+    def case_access(self, case_id: str | None, user_id: str | None, user_role: str | None = None) -> str | None:
+        if not case_id:
+            return "public"
+        if user_role == "admin":
+            return "admin"
+        if not user_id:
+            return None
+        row = self.db.execute(
+            "SELECT role FROM case_members WHERE case_id=? AND user_id=?", (case_id, user_id),
+        ).fetchone()
+        return str(row["role"]) if row else None
 
     @_synchronised
     def list_provider_configs(self) -> list[dict[str, Any]]:
@@ -1087,6 +1147,10 @@ class Storage:
                 export_records.append(record)
         exported_cases = [case for case in cases if include_private and
                           (not selected or case["id"] in selected)]
+        exported_case_ids = {case["id"] for case in exported_cases}
+        case_members = [dict(row) for row in self.db.execute(
+            "SELECT case_id,user_id,role,created_at,updated_at FROM case_members ORDER BY case_id,user_id"
+        ).fetchall() if row["case_id"] in exported_case_ids]
         cards = [dict(row) for row in self.db.execute(
             "SELECT id,name,content,source,applicable_document,issues,steps_json,forbidden_json,confirmed,created_at,updated_at FROM cards ORDER BY updated_at").fetchall()]
         case_records = []
@@ -1124,7 +1188,7 @@ class Storage:
             ).fetchall()]
         backup = {"type": "law-workbench-backup", "schema_version": 1, "created_at": now(),
                   "includes_private": bool(include_private), "case_ids": sorted(selected),
-                  "cases": exported_cases, "documents": documents, "case_records": case_records,
+                  "cases": exported_cases, "case_members": case_members, "documents": documents, "case_records": case_records,
                   "cards": cards, "law_versions": law_versions, "scholar_books": scholar_books,
                   "scholar_passages": scholar_passages, "tasks": tasks, "export_records": export_records,
                   "provider_configs": provider_configs, "contains_secrets": False,
@@ -1337,7 +1401,7 @@ class Storage:
                 return True
             return bool(include_private and case_id and (not selected or case_id in selected))
 
-        counts = {"cases_added": 0, "documents_added": 0, "versions_added": 0,
+        counts = {"cases_added": 0, "case_members_added": 0, "documents_added": 0, "versions_added": 0,
                   "passages_added": 0, "cards_added": 0, "tasks_added": 0,
                   "law_versions_added": 0, "case_records_added": 0, "scholar_books_added": 0,
                   "scholar_passages_added": 0, "export_records_added": 0, "private_skipped": 0}
@@ -1353,6 +1417,27 @@ class Storage:
                                 (case_id, _clean(raw_case.get("name"), 120) or case_id,
                                  _clean(raw_case.get("created_at"), 80) or now()))
                 counts["cases_added"] += int(before is None)
+
+            for raw_member in payload.get("case_members", []):
+                if not isinstance(raw_member, dict):
+                    continue
+                case_id = _clean(raw_member.get("case_id"), 80)
+                user_id = _clean(raw_member.get("user_id"), 200)
+                role = _clean(raw_member.get("role"), 40) or "viewer"
+                if not case_id or not user_id or role not in {"owner", "editor", "viewer"}:
+                    continue
+                if not allowed("private", case_id) or not self.db.execute(
+                        "SELECT 1 FROM cases WHERE id=?", (case_id,)).fetchone():
+                    continue
+                before = self.db.execute(
+                    "SELECT 1 FROM case_members WHERE case_id=? AND user_id=?", (case_id, user_id),
+                ).fetchone()
+                self.db.execute(
+                    "INSERT OR IGNORE INTO case_members(case_id,user_id,role,created_at,updated_at) VALUES(?,?,?,?,?)",
+                    (case_id, user_id, role, _clean(raw_member.get("created_at"), 80) or now(),
+                     _clean(raw_member.get("updated_at"), 80) or now()),
+                )
+                counts["case_members_added"] += int(before is None)
 
             for raw_document in payload.get("documents", []):
                 if not isinstance(raw_document, dict):

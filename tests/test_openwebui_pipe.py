@@ -25,6 +25,8 @@ from openwebui_law_workbench_pipe import Pipe, _source_markup  # noqa: E402
 
 class OpenWebUIPipeTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
+        self.token_patch = patch.dict(os.environ, {"WORKBENCH_OPENWEBUI_TOKEN": "pipe-secret"})
+        self.token_patch.start()
         self.temp = tempfile.TemporaryDirectory()
         self.httpd = LocalServer(("127.0.0.1", 0), ApiHandler, db_path=Path(self.temp.name) / "pipe.sqlite")
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
@@ -35,17 +37,20 @@ class OpenWebUIPipeTests(unittest.IsolatedAsyncioTestCase):
             {"filename": "pipe.txt", "content": "标题：Pipe 资料\n正文：OPENWEBUI_PIPE_TOKEN。"},
             case_id=self.case["id"], visibility="private",
         )
+        self.httpd.storage.grant_case_access(self.case["id"], "pipe-user", "owner")
 
     def tearDown(self) -> None:
         self.httpd.shutdown()
         self.httpd.server_close()
         self.thread.join(timeout=2)
         self.temp.cleanup()
+        self.token_patch.stop()
 
     async def test_user_valves_and_metadata_reach_backend_and_citations_render(self) -> None:
         pipe = Pipe()
         pipe.valves.WORKBENCH_BASE_URL = self.base + "/openwebui"
-        user = {"valves": pipe.UserValves(CASE_ID=self.case["id"])}
+        pipe.valves.WORKBENCH_TOKEN = "pipe-secret"
+        user = {"id": "pipe-user", "email": "pipe@example.test", "role": "user", "valves": pipe.UserValves(CASE_ID=self.case["id"])}
         body = {"model": "law-workbench", "stream": False, "messages": [{"role": "user", "content": "包装文本"}]}
         metadata = {"base_user_prompt": "OPENWEBUI_PIPE_TOKEN", "chat_id": "pipe-chat-1"}
         result = await pipe.pipe(body, user, metadata)
@@ -58,7 +63,8 @@ class OpenWebUIPipeTests(unittest.IsolatedAsyncioTestCase):
     async def test_pipe_stream_keeps_done_marker_and_adds_sources(self) -> None:
         pipe = Pipe()
         pipe.valves.WORKBENCH_BASE_URL = self.base + "/openwebui"
-        user = {"valves": pipe.UserValves(CASE_ID=self.case["id"])}
+        pipe.valves.WORKBENCH_TOKEN = "pipe-secret"
+        user = {"id": "pipe-user", "email": "pipe@example.test", "role": "user", "valves": pipe.UserValves(CASE_ID=self.case["id"])}
         body = {"model": "law-workbench", "stream": True, "messages": [{"role": "user", "content": "OPENWEBUI_PIPE_TOKEN"}]}
         stream = await pipe.pipe(body, user, {"chat_id": "pipe-chat-stream"})
         chunks = [chunk async for chunk in stream]
@@ -68,8 +74,8 @@ class OpenWebUIPipeTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("[DONE]", combined)
 
     def test_case_options_and_source_markup_are_safe(self) -> None:
-        with patch.dict(os.environ, {"WORKBENCH_BRIDGE_ROOT": self.base}):
-            options = Pipe.UserValves.list_cases()
+        with patch.dict(os.environ, {"WORKBENCH_BRIDGE_ROOT": self.base, "WORKBENCH_OPENWEBUI_TOKEN": "pipe-secret"}):
+            options = Pipe.UserValves.list_cases({"id": "pipe-user", "email": "pipe@example.test", "role": "user"})
         self.assertIn({"value": "", "label": "公开资料"}, options)
         self.assertIn({"value": self.case["id"], "label": "Pipe 甲案"}, options)
         markup = _source_markup({"citations": [{
