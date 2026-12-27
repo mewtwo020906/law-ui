@@ -94,7 +94,7 @@
       <div id="scholarResult" class="results"><p class="muted">尚未检索。</p></div>
     </section>
 
-    <section class="card migration-card"><div class="section-title"><div><h2>备份与恢复</h2><p>备份文件不含模型密钥。公开资料、写法卡、任务和供应商配置模板默认可迁移，私人资料必须主动勾选并选择案件。</p></div></div><div class="migration-actions"><label><input id="backupPrivate" type="checkbox"> 备份当前案件私人资料</label><button id="downloadBackup" type="button">下载备份 JSON</button><label class="restore-file">选择备份文件 <input id="restoreFile" type="file" accept="application/json,.json"></label><button id="restoreBackup" type="button" class="secondary">恢复备份</button></div><div id="backupResult" class="notice" hidden></div></section>
+    <section class="card migration-card"><div class="section-title"><div><h2>备份与恢复</h2><p>备份文件不含模型密钥。公开资料、写法卡、任务和供应商配置模板默认可迁移，私人资料必须主动勾选并选择案件。</p></div></div><div class="migration-actions"><label><input id="backupPrivate" type="checkbox"> 备份当前案件私人资料</label><button id="downloadBackup" type="button">下载备份 JSON</button><button id="downloadPackage" type="button" class="secondary">下载迁移包 ZIP</button><label class="restore-file">选择备份文件 <input id="restoreFile" type="file" accept="application/json,.json,application/zip,.zip"></label><button id="restoreBackup" type="button" class="secondary">恢复备份</button></div><div id="backupResult" class="notice" hidden></div></section>
 
     <section class="card law-code-card">
       <div class="section-title"><div><h2>法律代码目录</h2><p>仅显示已配置目录的文件摘要和修改时间。工作台不会修改、复制或返回目录内容。</p></div><button id="refreshLawCode" type="button" class="ghost">刷新清单</button></div>

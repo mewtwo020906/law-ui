@@ -426,19 +426,40 @@ async function downloadBackup() {
     $('#backupResult').hidden = false; $('#backupResult').textContent = includePrivate ? '已下载包含当前案件的备份。' : '已下载公开资料、写法卡和供应商配置模板备份。';
   } catch (error) { $('#backupResult').hidden = false; $('#backupResult').textContent = '备份失败：' + error.message; }
 }
+async function downloadBackupPackage() {
+  const includePrivate = $('#backupPrivate').checked;
+  if (includePrivate && !caseId()) return alert('备份私人资料前请先选择案件');
+  const params = new URLSearchParams({format: 'zip'});
+  if (includePrivate) { params.set('include_private', '1'); params.set('case_id', caseId()); }
+  try {
+    const response = await fetch(`${backend}/api/backup?${params.toString()}`, { cache: 'no-store' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const blob = await response.blob();
+    const anchor = document.createElement('a'); anchor.href = URL.createObjectURL(blob); anchor.download = 'law-workbench-backup.zip'; anchor.click(); URL.revokeObjectURL(anchor.href);
+    $('#backupResult').hidden = false; $('#backupResult').textContent = includePrivate ? '已下载包含当前案件原件和导出文件的迁移包。' : '已下载公开资料原件和导出文件迁移包。';
+  } catch (error) { $('#backupResult').hidden = false; $('#backupResult').textContent = '迁移包下载失败：' + error.message; }
+}
 async function restoreBackup() {
   const file = $('#restoreFile').files[0];
-  if (!file) return alert('请先选择 JSON 备份文件');
+  if (!file) return alert('请先选择 JSON 备份文件或 ZIP 迁移包');
   const includePrivate = $('#backupPrivate').checked;
   if (includePrivate && !caseId()) return alert('恢复私人资料前请先选择案件');
   try {
-    const backup = JSON.parse(await file.text());
-    const result = await api('/api/restore', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ backup, include_private: includePrivate, case_ids: includePrivate ? [caseId()] : [] }) });
+    let body;
+    if (file.name.toLowerCase().endsWith('.zip')) {
+      const bytes = new Uint8Array(await file.arrayBuffer()); let binary = '';
+      for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+      body = { backup_package_base64: btoa(binary), include_private: includePrivate, case_ids: includePrivate ? [caseId()] : [] };
+    } else {
+      body = { backup: JSON.parse(await file.text()), include_private: includePrivate, case_ids: includePrivate ? [caseId()] : [] };
+    }
+    const result = await api('/api/restore', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
     $('#backupResult').hidden = false; $('#backupResult').textContent = `恢复完成。新增资料 ${result.counts.documents_added || 0} 篇，版本 ${result.counts.versions_added || 0} 个，写法卡 ${result.counts.cards_added || 0} 张，学者著作 ${result.counts.scholar_books_added || 0} 部。跳过私人资料 ${result.counts.private_skipped || 0} 篇。`;
     await loadDocuments(); await loadCards(); await loadHistory();
   } catch (error) { $('#backupResult').hidden = false; $('#backupResult').textContent = '恢复失败：' + error.message; }
 }
 $('#downloadBackup').addEventListener('click', downloadBackup);
+$('#downloadPackage').addEventListener('click', downloadBackupPackage);
 $('#restoreBackup').addEventListener('click', restoreBackup);
 $('#providerForm').addEventListener('submit', async (event) => {
   event.preventDefault();

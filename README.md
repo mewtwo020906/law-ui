@@ -64,9 +64,11 @@ python platform/launch.py --check --no-browser
 - `GET /api/cards`，`POST /api/cards`，`GET/POST/DELETE /api/cards/<id>` 用于保存和管理用户确认后的通用写法卡
 - `GET /api/backup?include_private=1&case_id=...` 下载 JSON 备份
 - JSON 备份只包含原件路径、大小和 SHA-256，不包含原始二进制。迁移时需要一并复制 `originals` 目录
+- `GET /api/backup?format=zip&include_private=1&case_id=...` 下载跨 Windows 和 macOS 的 ZIP 迁移包，包含原始文件、导出文件和 `export_records`
 - `GET /api/documents/{document_id}/versions/{version_id}/original?case_id=...` 下载资料版本原件
 - `GET /api/case-records/{case_record_id}/original?case_id=...` 下载案例原件
 - `POST /api/restore` 合并恢复备份并在写入前校验整包 SHA-256 和正文哈希
+- `POST /api/restore` 也接受 `backup_package_base64`，用于恢复 ZIP 迁移包
 - `GET /api/tasks/<id>/export`
 - `POST /api/provider`，`POST /api/provider/test`
 - `POST /api/provider/clear-key` 清除当前或指定供应商的内存密钥和密钥引用

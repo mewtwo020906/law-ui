@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 from datetime import date, datetime, timedelta, timezone
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -16,6 +17,7 @@ import re
 import sqlite3
 import threading
 import uuid
+import zipfile
 from typing import Any
 
 
@@ -1078,12 +1080,28 @@ class Storage:
             task = dict(row)
             if allowed("private" if task.get("case_id") else "public", task.get("case_id")):
                 tasks.append(task)
+        export_records = []
+        for row in self.db.execute("SELECT * FROM export_records ORDER BY created_at").fetchall():
+            record = dict(row)
+            if allowed("private" if record.get("case_id") else "public", record.get("case_id")):
+                export_records.append(record)
         exported_cases = [case for case in cases if include_private and
                           (not selected or case["id"] in selected)]
         cards = [dict(row) for row in self.db.execute(
             "SELECT id,name,content,source,applicable_document,issues,steps_json,forbidden_json,confirmed,created_at,updated_at FROM cards ORDER BY updated_at").fetchall()]
-        case_records = [dict(row) for row in self.db.execute("SELECT * FROM case_records ORDER BY updated_at").fetchall()
-                        if allowed("private" if row["case_id"] else "public", row["case_id"])]
+        case_records = []
+        for row in self.db.execute("""SELECT r.*,d.visibility AS linked_visibility,d.case_id AS linked_case_id
+                                      FROM case_records r LEFT JOIN documents d ON d.id=r.document_id
+                                      ORDER BY r.updated_at""").fetchall():
+            record_case_id = row["case_id"] or (row["linked_case_id"] if row["linked_visibility"] == "private" else None)
+            record_visibility = "private" if record_case_id else "public"
+            if not allowed(record_visibility, record_case_id):
+                continue
+            record = dict(row)
+            record.pop("linked_visibility", None)
+            record.pop("linked_case_id", None)
+            record["case_id"] = record_case_id
+            case_records.append(record)
         law_versions = [dict(row) for row in self.db.execute(
             "SELECT id,law_name,article,version_label,effective_from,effective_to,text,source_url,source_name,source_status,content_hash,created_at FROM law_versions ORDER BY law_name,article,effective_from").fetchall()]
         scholar_books: list[dict[str, Any]] = []
@@ -1108,7 +1126,7 @@ class Storage:
                   "includes_private": bool(include_private), "case_ids": sorted(selected),
                   "cases": exported_cases, "documents": documents, "case_records": case_records,
                   "cards": cards, "law_versions": law_versions, "scholar_books": scholar_books,
-                  "scholar_passages": scholar_passages, "tasks": tasks,
+                  "scholar_passages": scholar_passages, "tasks": tasks, "export_records": export_records,
                   "provider_configs": provider_configs, "contains_secrets": False,
                   "originals": {"directory": self.originals_dir.name or "originals",
                                 "directory_configured": self.originals_dir_configured,
@@ -1116,9 +1134,86 @@ class Storage:
         backup["integrity"] = {"algorithm": "sha256", "digest": _backup_digest(backup)}
         return backup
 
+    def _collect_backup_artifacts(self, backup: dict[str, Any]) -> list[tuple[dict[str, Any], Path]]:
+        artifacts: dict[tuple[str, str], tuple[dict[str, Any], Path]] = {}
+
+        def register(kind: str, relative_path: Any, expected_size: Any = 0,
+                     expected_sha256: Any = None, case_id: Any = None,
+                     visibility: str = "public") -> None:
+            if not relative_path:
+                return
+            relative = str(relative_path).replace("\\", "/")
+            path = self.resolve_original_path(relative) if kind == "original" else self.resolve_export_path(relative)
+            if not path.is_file():
+                raise ValueError(f"备份缺少{kind}文件：{relative}")
+            raw = path.read_bytes()
+            size = len(raw)
+            sha256 = hashlib.sha256(raw).hexdigest()
+            if expected_size and int(expected_size) != size:
+                raise ValueError(f"备份文件大小校验失败：{relative}")
+            if expected_sha256 and str(expected_sha256) != sha256:
+                raise ValueError(f"备份文件哈希校验失败：{relative}")
+            key = (kind, relative)
+            if key in artifacts:
+                existing, existing_path = artifacts[key]
+                if existing["sha256"] != sha256 or existing["size"] != size:
+                    raise ValueError(f"备份文件引用不一致：{relative}")
+                if visibility == "public" or existing.get("visibility") == "public":
+                    existing["visibility"] = "public"
+                    existing["case_id"] = None
+                return
+            archive_root = "originals" if kind == "original" else "exports"
+            artifacts[key] = ({
+                "kind": kind, "relative_path": relative,
+                "archive_path": f"{archive_root}/{relative}",
+                "size": size, "sha256": sha256,
+                "case_id": case_id if visibility == "private" else None,
+                "visibility": visibility,
+            }, path)
+
+        for document in backup.get("documents", []):
+            if not isinstance(document, dict):
+                continue
+            visibility = str(document.get("visibility") or "public")
+            for version in document.get("versions", []):
+                if isinstance(version, dict):
+                    register("original", version.get("original_path"), version.get("original_size"),
+                             version.get("original_sha256"), document.get("case_id"), visibility)
+        for record in backup.get("case_records", []):
+            if isinstance(record, dict):
+                visibility = "private" if record.get("case_id") else "public"
+                register("original", record.get("original_path"), record.get("original_size"),
+                         record.get("original_sha256"), record.get("case_id"), visibility)
+        for record in backup.get("export_records", []):
+            if not isinstance(record, dict) or record.get("status") != "completed":
+                continue
+            visibility = "private" if record.get("case_id") else "public"
+            register("export", record.get("relative_path"), record.get("file_size"),
+                     None, record.get("case_id"), visibility)
+        return list(artifacts.values())
+
     @_synchronised
-    def restore_backup(self, payload: dict[str, Any], *, include_private: bool = False,
-                       case_ids: list[str] | None = None) -> dict[str, int]:
+    def create_backup_package(self, *, include_private: bool = False,
+                              case_ids: list[str] | None = None) -> bytes:
+        """Create a cross-platform ZIP package containing the JSON manifest and selected files."""
+        backup = self.export_backup(include_private=include_private, case_ids=case_ids)
+        artifacts = self._collect_backup_artifacts(backup)
+        backup["originals"] = {**backup.get("originals", {}), "binary_included": True}
+        backup["package"] = {
+            "format": "law-workbench-zip",
+            "schema_version": 1,
+            "artifacts": [item[0] for item in artifacts],
+        }
+        backup["integrity"] = {"algorithm": "sha256", "digest": _backup_digest(backup)}
+        output = io.BytesIO()
+        with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("manifest.json", json.dumps(backup, ensure_ascii=False, indent=2).encode("utf-8"))
+            for artifact, path in artifacts:
+                archive.writestr(artifact["archive_path"], path.read_bytes())
+        return output.getvalue()
+
+    @staticmethod
+    def _validate_backup_envelope(payload: dict[str, Any]) -> None:
         if not isinstance(payload, dict) or payload.get("type") != "law-workbench-backup":
             raise ValueError("备份文件类型不正确")
         if int(payload.get("schema_version", 0)) != 1:
@@ -1132,6 +1227,109 @@ class Storage:
             raise ValueError("备份完整性校验失败，拒绝恢复")
         if payload.get("contains_secrets"):
             raise ValueError("备份文件包含不允许恢复的密钥字段")
+
+    @_synchronised
+    def restore_backup_package(self, package: bytes, *, include_private: bool = False,
+                               case_ids: list[str] | None = None) -> dict[str, int]:
+        """Restore a ZIP migration package into this database and its sibling directories."""
+        if not isinstance(package, (bytes, bytearray)):
+            raise ValueError("迁移包必须是二进制内容")
+        selected = {str(value) for value in (case_ids or []) if str(value).strip()}
+
+        def allowed(case_id: str | None) -> bool:
+            return not case_id or (include_private and (not selected or case_id in selected))
+
+        with zipfile.ZipFile(io.BytesIO(bytes(package)), "r") as archive:
+            names = archive.namelist()
+            if "manifest.json" not in names:
+                raise ValueError("迁移包缺少 manifest.json")
+            if len(names) != len(set(names)):
+                raise ValueError("迁移包包含重复文件名")
+            for name in names:
+                if name == "manifest.json":
+                    continue
+                parts = name.split("/")
+                if "\\" in name or name.startswith("/") or any(part in {"", ".", ".."} for part in parts):
+                    raise ValueError("迁移包包含无效路径")
+                if not (name.startswith("originals/") or name.startswith("exports/")):
+                    raise ValueError("迁移包包含未声明文件")
+            try:
+                manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as error:
+                raise ValueError("迁移包 manifest.json 无效") from error
+            self._validate_backup_envelope(manifest)
+            package_info = manifest.get("package")
+            if not isinstance(package_info, dict) or package_info.get("format") != "law-workbench-zip":
+                raise ValueError("迁移包格式不正确")
+            raw_artifacts = package_info.get("artifacts")
+            if not isinstance(raw_artifacts, list):
+                raise ValueError("迁移包缺少文件清单")
+            listed_archive_paths = {item.get("archive_path") for item in raw_artifacts if isinstance(item, dict)}
+            if any(name != "manifest.json" and name not in listed_archive_paths for name in names):
+                raise ValueError("迁移包包含未声明文件")
+            expected: set[tuple[str, str, str | None]] = set()
+            for document in manifest.get("documents", []):
+                if not isinstance(document, dict):
+                    continue
+                for version in document.get("versions", []):
+                    if isinstance(version, dict) and version.get("original_path"):
+                        expected.add(("original", str(version["original_path"]).replace("\\", "/"), document.get("case_id")))
+            for record in manifest.get("case_records", []):
+                if isinstance(record, dict) and record.get("original_path"):
+                    expected.add(("original", str(record["original_path"]).replace("\\", "/"), record.get("case_id")))
+            for record in manifest.get("export_records", []):
+                if isinstance(record, dict) and record.get("status") == "completed" and record.get("relative_path"):
+                    expected.add(("export", str(record["relative_path"]).replace("\\", "/"), record.get("case_id")))
+            staged_keys: set[tuple[str, str]] = set()
+            created_paths: list[Path] = []
+            try:
+                for raw_artifact in raw_artifacts:
+                    if not isinstance(raw_artifact, dict):
+                        raise ValueError("迁移包文件清单无效")
+                    kind = raw_artifact.get("kind")
+                    relative = str(raw_artifact.get("relative_path") or "").replace("\\", "/")
+                    case_id = raw_artifact.get("case_id")
+                    if kind not in {"original", "export"} or not relative or not allowed(case_id):
+                        continue
+                    if (kind, relative, case_id) not in expected and not any(item[0] == kind and item[1] == relative for item in expected):
+                        raise ValueError(f"迁移包包含孤立文件：{relative}")
+                    root_name = "originals" if kind == "original" else "exports"
+                    archive_path = f"{root_name}/{relative}"
+                    if raw_artifact.get("archive_path") != archive_path or archive_path not in names:
+                        raise ValueError(f"迁移包文件路径不匹配：{relative}")
+                    path = self.resolve_original_path(relative) if kind == "original" else self.resolve_export_path(relative)
+                    raw = archive.read(archive_path)
+                    if len(raw) != int(raw_artifact.get("size", -1)):
+                        raise ValueError(f"迁移包文件大小校验失败：{relative}")
+                    if hashlib.sha256(raw).hexdigest() != raw_artifact.get("sha256"):
+                        raise ValueError(f"迁移包文件哈希校验失败：{relative}")
+                    key = (kind, relative)
+                    if key in staged_keys:
+                        continue
+                    staged_keys.add(key)
+                    if path.exists():
+                        if not path.is_file() or path.read_bytes() != raw:
+                            raise ValueError(f"目标文件已存在且校验不一致：{relative}")
+                        continue
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    temporary_path = path.with_name(f".{path.name}.{uuid.uuid4().hex}.restore")
+                    try:
+                        temporary_path.write_bytes(raw)
+                        os.replace(temporary_path, path)
+                    finally:
+                        temporary_path.unlink(missing_ok=True)
+                    created_paths.append(path)
+                counts = self.restore_backup(manifest, include_private=include_private, case_ids=case_ids)
+                return counts
+            except Exception:
+                for path in reversed(created_paths):
+                    path.unlink(missing_ok=True)
+                raise
+
+    @_synchronised
+    def restore_backup(self, payload: dict[str, Any], *, include_private: bool = False,
+                       case_ids: list[str] | None = None) -> dict[str, int]:
+        self._validate_backup_envelope(payload)
         selected = {str(value) for value in (case_ids or []) if str(value).strip()}
 
         def allowed(visibility: str | None, case_id: str | None) -> bool:
@@ -1142,7 +1340,7 @@ class Storage:
         counts = {"cases_added": 0, "documents_added": 0, "versions_added": 0,
                   "passages_added": 0, "cards_added": 0, "tasks_added": 0,
                   "law_versions_added": 0, "case_records_added": 0, "scholar_books_added": 0,
-                  "scholar_passages_added": 0, "private_skipped": 0}
+                  "scholar_passages_added": 0, "export_records_added": 0, "private_skipped": 0}
         with self.db:
             for raw_case in payload.get("cases", []):
                 if not isinstance(raw_case, dict):
@@ -1328,6 +1526,32 @@ class Storage:
                     raw_task.get("steps_json", "[]"), raw_task.get("citations_json", "[]"), raw_task.get("external_materials_json", "[]"), raw_task.get("answer_meta_json", "{}"), raw_task.get("error"),
                     _clean(raw_task.get("created_at"), 80) or now(), _clean(raw_task.get("updated_at"), 80) or now()))
                 counts["tasks_added"] += int(before is None)
+            for raw_export in payload.get("export_records", []):
+                if not isinstance(raw_export, dict):
+                    continue
+                case_id = raw_export.get("case_id")
+                if not allowed("private" if case_id else "public", case_id):
+                    if case_id:
+                        counts["private_skipped"] += 1
+                    continue
+                export_id = _clean(raw_export.get("id"), 120)
+                task_id = _clean(raw_export.get("task_id"), 120)
+                relative_path = _clean(raw_export.get("relative_path"), 500)
+                if not export_id or not task_id or not relative_path:
+                    continue
+                self.resolve_export_path(relative_path)
+                warnings_json = raw_export.get("warnings_json", "[]")
+                if not isinstance(warnings_json, str):
+                    warnings_json = json.dumps(warnings_json if isinstance(warnings_json, list) else [], ensure_ascii=False)
+                before = self.db.execute("SELECT 1 FROM export_records WHERE id=?", (export_id,)).fetchone()
+                self.db.execute("""INSERT OR IGNORE INTO export_records
+                    (id,task_id,case_id,file_format,filename,relative_path,status,file_size,citations_count,warnings_json,error,created_at,completed_at)
+                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""", (export_id, task_id, case_id,
+                    _clean(raw_export.get("file_format"), 20) or "docx", _clean(raw_export.get("filename"), 240) or "export.docx",
+                    relative_path, _clean(raw_export.get("status"), 40) or "failed", max(0, int(raw_export.get("file_size", 0) or 0)),
+                    max(0, int(raw_export.get("citations_count", 0) or 0)), warnings_json, _clean(raw_export.get("error"), 500),
+                    _clean(raw_export.get("created_at"), 80) or now(), _clean(raw_export.get("completed_at"), 80)))
+                counts["export_records_added"] = counts.get("export_records_added", 0) + int(before is None)
         return counts
 
 

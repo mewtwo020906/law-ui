@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -321,6 +322,10 @@ class ApiHandler(BaseHTTPRequestHandler):
             if route == "/api/backup":
                 include_private = params.get("include_private", ["0"])[0].lower() in {"1", "true", "yes"}
                 case_ids = [value for value in params.get("case_id", []) if value]
+                if params.get("format", ["json"])[0].lower() in {"zip", "package"}:
+                    self._binary(200, self.app.storage.create_backup_package(include_private=include_private, case_ids=case_ids),
+                                 "application/zip", "law-workbench-backup.zip")
+                    return
                 self._json_download(self.app.storage.export_backup(include_private=include_private, case_ids=case_ids), "law-workbench-backup.json")
                 return
             if route == "/api/exports":
@@ -576,6 +581,19 @@ class ApiHandler(BaseHTTPRequestHandler):
                     steps=data.get("steps"), forbidden=data.get("forbidden"), confirmed=bool(data.get("confirmed", False)))})
                 return
             if route == "/api/restore":
+                package_value = data.get("backup_package_base64") or data.get("package_base64")
+                if package_value is not None:
+                    try:
+                        package = base64.b64decode(package_value, validate=True)
+                    except Exception as error:
+                        raise ValueError("迁移包 base64 无效") from error
+                    include_private = bool(data.get("include_private", False))
+                    case_ids = data.get("case_ids", [])
+                    if not isinstance(case_ids, list):
+                        raise ValueError("case_ids 必须是数组")
+                    self._json(200, {"ok": True, "counts": self.app.storage.restore_backup_package(
+                        package, include_private=include_private, case_ids=case_ids)})
+                    return
                 backup = data.get("backup") if isinstance(data.get("backup"), dict) else data
                 include_private = bool(data.get("include_private", False))
                 case_ids = data.get("case_ids", [])

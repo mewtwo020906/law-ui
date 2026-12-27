@@ -481,6 +481,20 @@ class WorkbenchApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("documents_added", payload["counts"])
 
+    def test_backup_package_route_returns_zip_and_accepts_base64_restore(self) -> None:
+        self.call("POST", "/api/import", {
+            "visibility": "public",
+            "files": [{"filename": "package.txt", "content": "标题：迁移包资料\n正文：PACKAGE_ROUTE_TOKEN。"}],
+        })
+        status, raw, _ = self.call("GET", "/api/backup?format=zip")
+        self.assertEqual(status, 200)
+        self.assertTrue(raw.startswith(b"PK"))
+        status, _, payload = self.call("POST", "/api/restore", {
+            "backup_package_base64": base64.b64encode(raw).decode("ascii"),
+        })
+        self.assertEqual(status, 200)
+        self.assertIn("documents_added", payload["counts"])
+
     def test_backup_integrity_digest_rejects_tampering_before_restore(self) -> None:
         self.call("POST", "/api/import", {
             "visibility": "public",
