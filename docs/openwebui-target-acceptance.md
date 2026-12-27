@@ -2,6 +2,8 @@
 
 这份记录用于目标部署的真实目录账号、组权限和跨平台换机验收。当前 Windows 本机容器已经完成配置验证，真实目录连接和原生 macOS 记录仍需在目标环境填写。
 
+目录接入配置模板位于 `integrations/openwebui.directory.env.example`。LDAP 使用 Open WebUI 的 `ENABLE_LDAP` 和 `LDAP_*` 配置，SCIM 使用 `ENABLE_SCIM`、`SCIM_TOKEN` 和 `SCIM_AUTH_PROVIDER`。启用前必须完成 TLS 证书校验或 SCIM 令牌注入，配置完成后先执行 `openwebui_group_provision.py --check-only`，确认组已同步且至少有一名成员，再执行授权更新。
+
 ## 1. 目录组和工作台模型
 
 先由 Open WebUI 管理员创建目录映射组。组的名称应与企业目录中的稳定组标识保持一致，成员由目录同步或 SCIM 管理，不在工作台数据库中维护人员名单。

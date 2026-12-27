@@ -22,6 +22,8 @@ class OpenWebUIDirectoryGroupTests(unittest.TestCase):
         self.assertNotIn("d9402abd-65bc-41ed-b029-b5dba5c2a706", source)
         self.assertNotIn("3d91c42a-93f1-4117-a1bb-710261e66453", source)
         self.assertIn('"principal_type": "group"', source)
+        self.assertIn("--check-only", source)
+        self.assertIn("if not check_only", source)
 
 
 if __name__ == "__main__":
