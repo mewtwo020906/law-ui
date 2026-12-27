@@ -153,6 +153,7 @@ Open WebUI 集成试验第一轮已纳入本基线。适配层只做 OpenAI 协�
 - 响应通过 `x_workbench` 返回任务 ID、案件 ID、引用列表、外发材料、`citation_status`、`guard_status` 和模型调用状态。每条引用保留 `document_id`、`version_id`、`passage_id`、`case_id` 和定位信息。
 - `external_allowed=true` 必须同时提供明确确认和预览后的 `external_material_ids`。跨案件材料、无可靠命中、材料顺序变化和未确认外发都会在创建任务或调用模型前拒绝。
 - `conversation_id` 首次绑定案件后禁止切换案件。配置 `WORKBENCH_OPENWEBUI_TOKEN` 后适配端点启用 Bearer 鉴权。
+- 会话绑定当前保存在后端进程内存中，后端重启后需要由 Open WebUI 重新建立会话绑定。
 - `tests/test_openwebui_adapter.py` 覆盖案件隔离、引用绑定、伪造引用忽略、跨案材料拒绝、无命中外发拒绝、确认边界、会话换案、SSE 和可选令牌。
 - 当前完成的是协议和后端边界试验。真实 Open WebUI 页面、多用户身份映射和现场权限模型仍需单独验收。
 
