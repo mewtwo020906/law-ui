@@ -58,6 +58,9 @@ class PortableBundleTests(unittest.TestCase):
                         "platform/start_macos.command" if target == "windows" else "platform/start_windows.cmd",
                         names,
                     )
+                    if target == "macos":
+                        mode = (archive.getinfo("platform/start_macos.command").external_attr >> 16) & 0o777
+                        self.assertEqual(mode, 0o755)
                     self.assertTrue(all("\\" not in name and not Path(name).is_absolute() for name in names))
                     self.assertFalse(any(name.startswith(("data/", "work/", ".git/")) for name in names))
                     self.assertFalse(any(name.endswith((".sqlite", ".sqlite3", ".db")) for name in names))
