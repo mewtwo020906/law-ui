@@ -11,6 +11,7 @@ import mimetypes
 import platform as host_platform
 from pathlib import Path
 import sys
+import threading
 import time
 from urllib.parse import parse_qs, quote, urlsplit
 
@@ -23,6 +24,10 @@ try:
     from .official_sources import OfficialSourceAdapter
     from .answer_guard import build_answer_metadata
     from .law_code_manifest import build_law_code_manifest
+    from .openwebui_adapter import (
+        OpenWebUIError, authorize as authorize_openwebui, bind_conversation,
+        completion_response, models_response, parse_chat_request, stream_events,
+    )
 except ImportError:
     from exporter import ExportError, export_docx
     from model_provider import ModelProvider, ProviderNotConfigured
@@ -32,6 +37,10 @@ except ImportError:
     from official_sources import OfficialSourceAdapter
     from answer_guard import build_answer_metadata
     from law_code_manifest import build_law_code_manifest
+    from openwebui_adapter import (
+        OpenWebUIError, authorize as authorize_openwebui, bind_conversation,
+        completion_response, models_response, parse_chat_request, stream_events,
+    )
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 VERSION = "0.4.0"
@@ -57,6 +66,8 @@ class LocalServer(ThreadingHTTPServer):
                 self.provider = provider
         self.scholars = ScholarMode(self.storage)
         self.official_sources = OfficialSourceAdapter(self.storage)
+        self.openwebui_conversations: dict[str, str] = {}
+        self.openwebui_conversations_lock = threading.RLock()
 
     def server_close(self) -> None:
         try:
@@ -121,6 +132,112 @@ def _apply_material_scope(result: dict, data: dict) -> dict:
     return scoped
 
 
+def _run_research(app: LocalServer, data: dict) -> tuple[dict, dict]:
+    """Run the shared research path used by JSON API and Open WebUI."""
+    question = data.get("question")
+    if not isinstance(question, str) or not question.strip():
+        raise ValueError("question_required")
+    external_allowed = bool(data.get("external_allowed", False))
+    external_confirmed = bool(data.get("external_confirmed", False))
+    if external_allowed and not external_confirmed:
+        raise ValueError("开启外发前必须确认接收方、用途和材料范围")
+    case_id = data.get("case_id")
+    requested_steps = data.get("steps") if "steps" in data else None
+    selected_steps = research_steps(question.strip(), requested_steps)
+    result = _apply_material_scope(app.storage.search(question, case_id=case_id, limit=10), data)
+    citations = [{
+        "title": h["title"], "text": h["text"], "location": h["location"],
+        "source": h.get("source"), "url": h.get("url"), "document_id": h["document_id"],
+        "version_id": h["version_id"], "passage_id": h["passage_id"],
+        "case_record_id": h.get("case_record_id"), "case_number": h.get("case_number"),
+        "court": h.get("court"), "judgment_date": h.get("judgment_date"),
+        "body_status": h.get("body_status"), "visibility": h.get("visibility"),
+        "case_id": h.get("case_id"),
+        "verification": h.get("verification") or "待核实：请回读保存的原文版本",
+    } for h in result.get("hits", [])]
+    if external_allowed and (result.get("status") != "matched" or not citations):
+        raise ValueError("没有可靠的本地命中材料，已阻止外发。请补充资料或关闭外部模型")
+    external_materials = _external_material_manifest(citations, case_id=case_id) if external_allowed else []
+    preview_ids = data.get("external_material_ids")
+    if external_allowed and isinstance(preview_ids, list):
+        actual_ids = [item.get("passage_id") for item in external_materials]
+        if [str(value) for value in preview_ids] != [str(value) for value in actual_ids]:
+            raise ValueError("预览后的外发材料已变化，请重新生成清单")
+    task = app.storage.create_task(
+        question.strip(), case_id=case_id, external_allowed=external_allowed,
+        external_confirmed=external_confirmed, steps=selected_steps,
+        external_materials=external_materials,
+    )
+    cards = app.storage.match_cards(question) if hasattr(app.storage, "match_cards") else []
+    law_source = None
+    if data.get("law_name") and data.get("law_date"):
+        law_source = app.official_sources.query(data["law_name"], data["law_date"], data.get("law_article"))
+    steps, answer, flow_status = execute_research_flow(
+        question.strip(), result, case_id=case_id, cards=cards, law_source=law_source,
+        selected_steps=requested_steps,
+    )
+    local_answer = answer
+    answer_meta = build_answer_metadata(
+        question=question.strip(), answer=local_answer, citations=citations,
+        external_materials=[], local_answer=local_answer,
+    )
+    if external_allowed and external_confirmed:
+        context = "\n".join(item["excerpt"] for item in external_materials)
+        call_started = time.perf_counter()
+        provider_status = app.provider.status()
+        try:
+            answer = app.provider.chat(
+                [{"role": "system", "content": "Use only supplied materials. Cite key facts with [1] or [passage_id:xxx]. Mark unsupported amounts, dates, case numbers, law versions, and entities as pending instead of inventing them."},
+                 {"role": "user", "content": f"Question: {question}\nMaterials:\n{context}"}],
+                max_tokens=1600,
+            )
+            answer_meta = build_answer_metadata(
+                question=question.strip(), answer=answer, citations=citations,
+                external_materials=external_materials, local_answer=local_answer,
+                model_call_status="success",
+            )
+            if answer_meta.get("guard_status") == "blocked":
+                missing = answer_meta.get("missing_data") or ["external facts require verification"]
+                answer = "Unable to verify key facts. Please supplement or verify: " + "; ".join(str(item) for item in missing)
+                flow_status = "blocked"
+                for step in steps:
+                    if step["id"] == "S07":
+                        step["status"] = "blocked"
+                        step["reason"] = "External answer contains unsupported key facts"
+        except ProviderNotConfigured as error:
+            app.storage.record_audit_event(
+                event_type="external_model_call", task_id=task["id"], case_id=case_id,
+                provider=provider_status.get("provider"), model=provider_status.get("model"),
+                status="failed", duration_ms=int((time.perf_counter() - call_started) * 1000),
+                material_count=len(external_materials), error=str(error),
+            )
+            for step in steps:
+                if step["id"] == "S07":
+                    step["status"] = "blocked"
+                    step["reason"] = "外部模型服务不可用"
+            failure_meta = build_answer_metadata(
+                question=question.strip(), answer=local_answer, citations=citations,
+                external_materials=external_materials, local_answer=local_answer,
+                model_call_status="failed",
+            )
+            app.storage.finish_task(
+                task["id"], answer="", citations=citations, status="blocked", error=str(error),
+                steps=steps, external_materials=external_materials, answer_meta=failure_meta,
+            )
+            raise
+        app.storage.record_audit_event(
+            event_type="external_model_call", task_id=task["id"], case_id=case_id,
+            provider=provider_status.get("provider"), model=provider_status.get("model"),
+            status="success", duration_ms=int((time.perf_counter() - call_started) * 1000),
+            material_count=len(external_materials),
+        )
+    finished = app.storage.finish_task(
+        task["id"], answer=answer, citations=citations, status=flow_status,
+        steps=steps, external_materials=external_materials, answer_meta=answer_meta,
+    )
+    return finished, result
+
+
 class ApiHandler(BaseHTTPRequestHandler):
     server_version = "CrossPlatformWorkbench/0.4"
 
@@ -144,6 +261,17 @@ class ApiHandler(BaseHTTPRequestHandler):
         raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self._headers(len(raw))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def _sse(self, events: list[dict]) -> None:
+        raw = b"".join(
+            ("data: " + json.dumps(event, ensure_ascii=False) + "\n\n").encode("utf-8")
+            for event in events
+        ) + b"data: [DONE]\n\n"
+        self.send_response(200)
+        self._headers(len(raw), "text/event-stream")
+        self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(raw)
 
@@ -223,6 +351,9 @@ class ApiHandler(BaseHTTPRequestHandler):
     def _error(self, error: Exception, status: int = 400) -> None:
         self._json(status, {"ok": False, "error": str(error)})
 
+    def _openwebui_error(self, error: Exception, status: int = 400, code: str = "invalid_request") -> None:
+        self._json(status, {"error": {"message": str(error), "type": "invalid_request_error", "code": code}})
+
     def do_OPTIONS(self) -> None:
         self.send_response(204)
         self._headers(0)
@@ -233,6 +364,10 @@ class ApiHandler(BaseHTTPRequestHandler):
         route = parsed.path
         params = parse_qs(parsed.query)
         try:
+            if route == "/openwebui/v1/models":
+                authorize_openwebui(self.headers)
+                self._json(200, models_response())
+                return
             if route == "/api/health":
                 self._json(200, {"ok": True, "service": "backend", "version": VERSION,
                                  "python": host_platform.python_version(), "platform": sys.platform,
@@ -260,7 +395,7 @@ class ApiHandler(BaseHTTPRequestHandler):
                                  "law_code": build_law_code_manifest(),
                                  "provider": {**self.app.provider.status(), "provider_id": self.app.active_provider_id},
                                  "api_version": VERSION,
-                                 "features": ["import", "search", "case_isolation", "research_tasks", "research_flow_s00_s09", "writing_cards", "backup_restore", "official_historical_sources", "case_import", "scholar_mode", "docx_export", "export_records", "original_file_storage", "external_material_manifest", "soft_delete", "backup_integrity", "law_code_manifest"]})
+                                 "features": ["import", "search", "case_isolation", "research_tasks", "research_flow_s00_s09", "writing_cards", "backup_restore", "official_historical_sources", "case_import", "scholar_mode", "docx_export", "export_records", "original_file_storage", "external_material_manifest", "openwebui_adapter", "soft_delete", "backup_integrity", "law_code_manifest"]})
                 return
             if route == "/api/law-code/manifest":
                 self._json(200, {"ok": True, "manifest": build_law_code_manifest()})
@@ -381,6 +516,8 @@ class ApiHandler(BaseHTTPRequestHandler):
                 self._json(200 if task else 404, {"ok": True, "task": task} if task else {"ok": False, "error": "task_not_found"})
                 return
             self._json(404, {"ok": False, "error": "not_found"})
+        except OpenWebUIError as error:
+            self._openwebui_error(error, error.status, error.code)
         except (ValueError, TypeError) as error:
             self._error(error)
 
@@ -389,11 +526,33 @@ class ApiHandler(BaseHTTPRequestHandler):
         try:
             data = self._body()
         except (ValueError, TypeError, UnicodeDecodeError, json.JSONDecodeError) as error:
-            self._error(error)
+            if route.startswith("/openwebui/"):
+                self._openwebui_error(error)
+            else:
+                self._error(error)
             return
         try:
             if route == "/api/echo":
                 self._json(200, {"ok": True, "data": data})
+                return
+            if route == "/openwebui/v1/chat/completions":
+                try:
+                    authorize_openwebui(self.headers)
+                    chat_request = parse_chat_request(data, request_id=self.headers.get("X-Request-ID"))
+                    with self.app.openwebui_conversations_lock:
+                        bind_conversation(self.app.openwebui_conversations, chat_request.conversation_id, chat_request.case_id)
+                    finished, _ = _run_research(self.app, chat_request.research_payload())
+                    completion = completion_response(finished, chat_request)
+                    if chat_request.stream:
+                        self._sse(stream_events(completion))
+                    else:
+                        self._json(200, completion)
+                except OpenWebUIError as error:
+                    self._openwebui_error(error, error.status, error.code)
+                except ProviderNotConfigured as error:
+                    self._openwebui_error(error, 503, "provider_not_configured")
+                except (ValueError, TypeError) as error:
+                    self._openwebui_error(error)
                 return
             if route == "/api/chat":
                 messages = data.get("messages")
@@ -486,90 +645,7 @@ class ApiHandler(BaseHTTPRequestHandler):
                 self._json(201, {"ok": True, "source": self.app.official_sources.register_version(data)})
                 return
             if route == "/api/research":
-                question = data.get("question")
-                if not isinstance(question, str) or not question.strip():
-                    raise ValueError("question_required")
-                external_allowed, external_confirmed = bool(data.get("external_allowed", False)), bool(data.get("external_confirmed", False))
-                if external_allowed and not external_confirmed:
-                    raise ValueError("开启外发前必须确认接收方、用途和材料范围")
-                case_id = data.get("case_id")
-                requested_steps = data.get("steps") if "steps" in data else None
-                selected_steps = research_steps(question.strip(), requested_steps)
-                result = _apply_material_scope(
-                    self.app.storage.search(question, case_id=case_id, limit=10), data,
-                )
-                citations = [{"title": h["title"], "text": h["text"], "location": h["location"], "source": h.get("source"), "url": h.get("url"), "document_id": h["document_id"], "version_id": h["version_id"], "passage_id": h["passage_id"], "case_record_id": h.get("case_record_id"), "case_number": h.get("case_number"), "court": h.get("court"), "judgment_date": h.get("judgment_date"), "body_status": h.get("body_status"), "visibility": h.get("visibility"), "case_id": h.get("case_id"), "verification": h.get("verification") or "待核实：请回读保存的原文版本"} for h in result.get("hits", [])]
-                if external_allowed and (result.get("status") != "matched" or not citations):
-                    raise ValueError("没有可靠的本地命中材料，已阻止外发。请补充资料或关闭外部模型")
-                external_materials = _external_material_manifest(citations, case_id=case_id) if external_allowed else []
-                preview_ids = data.get("external_material_ids")
-                if external_allowed and isinstance(preview_ids, list):
-                    actual_ids = [item.get("passage_id") for item in external_materials]
-                    if [str(value) for value in preview_ids] != [str(value) for value in actual_ids]:
-                        raise ValueError("预览后的外发材料已变化，请重新生成清单")
-                task = self.app.storage.create_task(question.strip(), case_id=case_id, external_allowed=external_allowed, external_confirmed=external_confirmed, steps=selected_steps, external_materials=external_materials)
-                cards = self.app.storage.match_cards(question) if hasattr(self.app.storage, "match_cards") else []
-                law_source = None
-                if data.get("law_name") and data.get("law_date"):
-                    law_source = self.app.official_sources.query(data["law_name"], data["law_date"], data.get("law_article"))
-                steps, answer, flow_status = execute_research_flow(
-                    question.strip(), result, case_id=case_id, cards=cards, law_source=law_source,
-                    selected_steps=requested_steps,
-                )
-                local_answer = answer
-                answer_meta = build_answer_metadata(
-                    question=question.strip(), answer=local_answer, citations=citations,
-                    external_materials=[], local_answer=local_answer,
-                )
-                if external_allowed and external_confirmed:
-                    context = "\n".join(item["excerpt"] for item in external_materials)
-                    call_started = time.perf_counter()
-                    provider_status = self.app.provider.status()
-                    try:
-                        answer = self.app.provider.chat(
-                            [{"role": "system", "content": "Use only supplied materials. Cite key facts with [1] or [passage_id:xxx]. Mark unsupported amounts, dates, case numbers, law versions, and entities as pending instead of inventing them."},
-                             {"role": "user", "content": f"Question: {question}\nMaterials:\n{context}"}],
-                            max_tokens=1600,
-                        )
-                        answer_meta = build_answer_metadata(question=question.strip(), answer=answer, citations=citations, external_materials=external_materials, local_answer=local_answer, model_call_status="success")
-                        if answer_meta.get("guard_status") == "blocked":
-                            missing = answer_meta.get("missing_data") or ["external facts require verification"]
-                            answer = "Unable to verify key facts. Please supplement or verify: " + "; ".join(str(item) for item in missing)
-                            flow_status = "blocked"
-                            for step in steps:
-                                if step["id"] == "S07":
-                                    step["status"] = "blocked"
-                                    step["reason"] = "External answer contains unsupported key facts"
-                    except ProviderNotConfigured as error:
-                        self.app.storage.record_audit_event(
-                            event_type="external_model_call", task_id=task["id"], case_id=case_id,
-                            provider=provider_status.get("provider"), model=provider_status.get("model"),
-                            status="failed", duration_ms=int((time.perf_counter() - call_started) * 1000),
-                            material_count=len(external_materials), error=str(error),
-                        )
-                        for step in steps:
-                            if step["id"] == "S07":
-                                step["status"] = "blocked"
-                                step["reason"] = "外部模型服务不可用"
-                        failure_meta = build_answer_metadata(
-                            question=question.strip(), answer=local_answer, citations=citations,
-                            external_materials=external_materials, local_answer=local_answer,
-                            model_call_status="failed",
-                        )
-                        self.app.storage.finish_task(task["id"], answer="", citations=citations,
-                                                     status="blocked", error=str(error), steps=steps,
-                                                     external_materials=external_materials, answer_meta=failure_meta)
-                        raise
-                    self.app.storage.record_audit_event(
-                        event_type="external_model_call", task_id=task["id"], case_id=case_id,
-                        provider=provider_status.get("provider"), model=provider_status.get("model"),
-                        status="success", duration_ms=int((time.perf_counter() - call_started) * 1000),
-                        material_count=len(external_materials),
-                    )
-                finished = self.app.storage.finish_task(task["id"], answer=answer, citations=citations,
-                                                       status=flow_status, steps=steps,
-                                                       external_materials=external_materials,
-                                                       answer_meta=answer_meta)
+                finished, result = _run_research(self.app, data)
                 self._json(200, {"ok": True, "task": finished, "search": result})
                 return
             if route == "/api/cards":
