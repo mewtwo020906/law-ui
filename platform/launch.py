@@ -113,7 +113,21 @@ def _wait(url: str, processes: list[subprocess.Popen], timeout: float = 10, *, j
 def _stop(processes: list[subprocess.Popen]) -> None:
     for process in reversed(processes):
         if process.poll() is None:
-            process.terminate()
+            if os.name == "nt":
+                # Terminating only the launcher process can detach a Python
+                # child on Windows. Kill each owned process tree explicitly
+                # while its PID is still available.
+                try:
+                    subprocess.run(
+                        ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                        capture_output=True,
+                        text=True,
+                        timeout=5,
+                    )
+                except (OSError, subprocess.TimeoutExpired):
+                    process.terminate()
+            else:
+                process.terminate()
     for process in reversed(processes):
         if process.poll() is None:
             try:

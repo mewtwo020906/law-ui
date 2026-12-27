@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import shutil
 import socket
 import subprocess
 import sys
@@ -64,6 +65,22 @@ class LauncherSmokeTests(unittest.TestCase):
         state = "open" if expected else "closed"
         self.fail(f"等待端口 {port} 变为 {state} 超时")
 
+    @staticmethod
+    def _cleanup_temp_directory(path: Path, attempts: int = 30) -> None:
+        # SQLite WAL sidecar handles can be released just after the child
+        # process exits on Windows. Retry the owned temporary directory so a
+        # short OS-level close race does not turn a successful smoke test into
+        # a cleanup error.
+        for _ in range(attempts):
+            try:
+                shutil.rmtree(path)
+                return
+            except FileNotFoundError:
+                return
+            except PermissionError:
+                time.sleep(.1)
+        shutil.rmtree(path, ignore_errors=True)
+
     def start_live_launcher(self, backend_port: int, frontend_port: int, db_path: Path) -> tuple[subprocess.Popen[str], list[str]]:
         flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if os.name == "nt" else 0
         process = subprocess.Popen(
@@ -101,18 +118,23 @@ class LauncherSmokeTests(unittest.TestCase):
         return process, lines
 
     @staticmethod
-    def _stop_live_launcher(process: subprocess.Popen[str]) -> None:
+    def _stop_live_launcher(process: subprocess.Popen[str], ports: tuple[int, ...] = ()) -> None:
         if os.name == "nt":
-            # CTRL_BREAK is best effort in a non-interactive test runner. Kill
-            # the complete tree while the launcher PID is still available so
-            # backend and frontend children cannot outlive the test.
+            # Give the launcher a chance to run its finally block first. This
+            # closes the backend SQLite connection before the temporary
+            # directory is removed. A forced tree kill remains the fallback
+            # for launchers that do not respond to CTRL_BREAK.
             if process.poll() is None:
-                subprocess.run(
-                    ["taskkill", "/PID", str(process.pid), "/T", "/F"],
-                    capture_output=True,
-                    text=True,
-                    timeout=5,
-                )
+                try:
+                    process.send_signal(signal.CTRL_BREAK_EVENT)
+                    process.wait(timeout=8)
+                except (OSError, ValueError, subprocess.TimeoutExpired):
+                    subprocess.run(
+                        ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                        capture_output=True,
+                        text=True,
+                        timeout=5,
+                    )
         elif process.poll() is None:
             try:
                 process.send_signal(signal.SIGINT)
@@ -127,6 +149,34 @@ class LauncherSmokeTests(unittest.TestCase):
             process.communicate(timeout=2)
         except subprocess.TimeoutExpired:
             pass
+        if os.name == "nt" and ports:
+            # A forced launcher shutdown can leave a direct child alive on
+            # Windows even after the launcher PID has exited. The test owns
+            # these ports, so close any remaining listeners before the temp
+            # database directory is removed.
+            try:
+                netstat = subprocess.run(
+                    ["netstat", "-ano", "-p", "tcp"],
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                ).stdout
+                pids = set()
+                for line in netstat.splitlines():
+                    fields = line.split()
+                    if len(fields) >= 5 and fields[0].upper() == "TCP" and fields[3].upper() == "LISTENING":
+                        local = fields[1].rsplit(":", 1)[-1]
+                        if local.isdigit() and int(local) in ports and fields[4].isdigit():
+                            pids.add(fields[4])
+                for pid in pids:
+                    subprocess.run(
+                        ["taskkill", "/PID", pid, "/T", "/F"],
+                        capture_output=True,
+                        text=True,
+                        timeout=5,
+                    )
+            except (OSError, subprocess.TimeoutExpired):
+                pass
 
     def test_check_starts_both_services_and_cleans_processes(self) -> None:
         backend_port, frontend_port = free_port(), free_port()
@@ -174,8 +224,9 @@ class LauncherSmokeTests(unittest.TestCase):
 
     def test_duplicate_start_fails_and_first_instance_survives_until_graceful_exit(self) -> None:
         backend_port, frontend_port = free_port(), free_port()
-        with tempfile.TemporaryDirectory() as folder:
-            process, _ = self.start_live_launcher(backend_port, frontend_port, Path(folder) / "launcher.sqlite")
+        folder = Path(tempfile.mkdtemp())
+        try:
+            process, _ = self.start_live_launcher(backend_port, frontend_port, folder / "launcher.sqlite")
             try:
                 self.wait_for_port(backend_port, True)
                 self.wait_for_port(frontend_port, True)
@@ -187,7 +238,9 @@ class LauncherSmokeTests(unittest.TestCase):
                     health = json.loads(response.read().decode("utf-8"))
                 self.assertTrue(health["ok"])
             finally:
-                self._stop_live_launcher(process)
+                self._stop_live_launcher(process, (backend_port, frontend_port))
+        finally:
+            self._cleanup_temp_directory(folder)
         self.wait_for_port(backend_port, False)
         self.wait_for_port(frontend_port, False)
 

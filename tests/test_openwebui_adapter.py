@@ -237,6 +237,36 @@ class OpenWebUIAdapterTests(unittest.TestCase):
         self.assertEqual(status, 403)
         self.assertEqual(payload["error"]["code"], "identity_mismatch")
 
+    def test_proxy_identity_requires_shared_token_and_explicit_headers(self) -> None:
+        status, _, payload = self.call("GET", "/openwebui/v1/cases", headers={
+            "X-OpenWebUI-User-ID": "owui-user-a",
+        })
+        self.assertEqual(status, 401)
+        self.assertEqual(payload["error"]["code"], "unauthorized")
+
+        status, _, payload = self.call("GET", "/openwebui/v1/cases", headers={
+            "Authorization": "Bearer wrong-token",
+            "X-OpenWebUI-User-ID": "owui-user-a",
+            "X-OpenWebUI-User-Role": "member",
+        })
+        self.assertEqual(status, 401)
+        self.assertEqual(payload["error"]["code"], "unauthorized")
+
+        status, _, payload = self.call("GET", "/openwebui/v1/cases", headers={
+            "Authorization": "Bearer adapter-secret",
+            "X-Forwarded-User": "owui-user-a",
+        })
+        self.assertEqual(status, 403)
+        self.assertEqual(payload["error"]["code"], "case_identity_required")
+
+        status, _, payload = self.call("GET", "/openwebui/v1/cases", headers={
+            "Authorization": "Bearer adapter-secret",
+            "X-OpenWebUI-User-ID": "owui-user-a",
+            "X-OpenWebUI-User-Role": "member",
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual([item["id"] for item in payload["cases"]], [self.case_a["id"]])
+
     def test_case_membership_management_requires_admin_identity(self) -> None:
         member_headers = {
             "Authorization": "Bearer adapter-secret",

@@ -16,16 +16,16 @@ Open WebUI 集成试验第一轮已纳入本基线。适配层只做 OpenAI 协�
 | --- | --- |
 | 仓库 | `cross-platform-workbench` |
 | 分支 | `main` |
-| 提交 | `124e933` |
-| 提交说明 | `test: record dual-account Open WebUI acceptance` |
-| 提交时间 | 2026-12-27 20:49 +08:00 |
+| 提交 | 本轮最终提交 |
+| 提交说明 | `feat: close Open WebUI production access boundaries` |
+| 提交时间 | 2026-12-27 |
 | 工作区状态 | 干净，跟踪 `origin/main` |
 | Python | 3.12.7 |
 | python-docx | 1.2.0 |
 | PyMuPDF | 1.27.2.3 |
 | 测试命令 | `python -m unittest discover -s tests -q` |
-| 最近测试结果 | 159 项，157 项通过，2 项跳过，耗时 127.002 秒 |
-| 浏览器证据 | Windows Chrome 159，Playwright，Open WebUI v0.14.3 Docker 实例，工作台本地 HTTP 服务 |
+| 最近测试结果 | 160 项，160 项通过，2 项跳过，耗时 132.011 秒 |
+| 浏览器证据 | Windows Chrome，Playwright，Open WebUI v0.14.3 Docker 实例，工作台本地 HTTP 服务 |
 
 最近一次测试的完整结果是 `OK (skipped=2)`。两个跳过项分别与 Windows 无法执行 macOS 原生 Chrome 流程和符号链接权限有关。
 
@@ -78,7 +78,7 @@ Open WebUI 集成试验第一轮已纳入本基线。适配层只做 OpenAI 协�
 | GAP-09 | macOS 原生 Chrome 流程在 Windows 上跳过 | 发布闸门 | `tests/test_macos_chrome_e2e.py` | 在目标 macOS 执行同一命令 |
 | GAP-10 | WPS 实际排版、脱敏现场案件、真实 macOS 换机和 A 到 H 现场验收未完成 | 发布闸门 | `02_项目资料/`、`03_测试与验收/` | 形成现场记录和签收结论 |
 | GAP-11 | Windows 和 macOS 的源码包、双击入口和换机路径需要真实目标机器记录 | P1 | `platform/package.py`、`tests/test_packaging.py` | 自动化已覆盖包清单、随机工作目录、Windows `.cmd` 和解包恢复，macOS 原生入口仍需现场执行 |
-| GAP-12 | Open WebUI 目标部署的反向代理信任和生产目录账号验收仍未完成 | 发布闸门 | `backend/openwebui_adapter.py`、`backend/storage.py`、`integrations/openwebui_law_workbench_pipe.py`、`tests/test_openwebui_adapter.py`、`tests/test_openwebui_pipe.py` | Windows 本机已完成两个真实密码账号登录、身份映射、`case_members`、成员过滤、跨案 403 和历史会话隔离。目标部署仍需记录真实目录用户、反向代理信任和数据脱敏结果 |
+| GAP-12 | Open WebUI 目标部署的真实目录账号和脱敏案件验收仍未完成 | 发布闸门 | `backend/openwebui_adapter.py`、`backend/storage.py`、`integrations/openwebui_law_workbench_pipe.py`、`tests/test_openwebui_adapter.py`、`tests/test_openwebui_pipe.py` | Windows 本机已完成两个真实密码账号登录、最小模型可见范围、身份映射、`case_members`、成员过滤、反向代理信任边界、跨案 403 和历史会话隔离。目标部署仍需记录真实目录用户和数据脱敏结果 |
 
 ### P0-02 已完成
 
@@ -177,7 +177,14 @@ Open WebUI 集成试验第一轮已纳入本基线。适配层只做 OpenAI 协�
 - Pipe 已把 Open WebUI `__user__` 的 `id`、`email` 和 `role` 传到后端，后端将用户 ID 写入 `x_workbench.user_id`，并以同一身份执行案件范围检索和引用绑定。
 - Windows 实时后端已用真实管理员身份创建 `live-user-a` 的甲案成员关系，实时 `/openwebui/v1/cases` 只返回甲案，访问乙案返回 `403`。这验证了页面令牌注入、身份头和成员过滤的联通路径。
 - 成员关系随备份恢复，旧的普通 `/api/cases` 在没有 Open WebUI 身份上下文时保持原有本机管理行为。
-- Windows 本机已完成 A、B 两个密码账号的登录和退出切换。A 用户的历史会话含 `ui-case-a` 材料和来源，B 用户的历史侧栏只显示乙案会话，直接打开 A 会话 URL 会回到新对话页。容器使用 `BYPASS_MODEL_ACCESS_CONTROL=true` 让普通用户看到共享 Pipe 模型，这个开关只用于本机验收，生产应改用最小化的函数可见范围配置。
+- Windows 本机已完成 A、B 两个密码账号的登录和退出切换。A 用户的历史会话含 `ui-case-a` 材料和来源，B 用户的历史侧栏只显示乙案会话，直接打开 A 会话 URL 会回到新对话页。当前容器使用 `BYPASS_MODEL_ACCESS_CONTROL=false`，通过 `law_workbench_case_aware.law-workbench` 模型记录和 A、B 两条用户级 `read` 授权保留最小可见范围。公开注册已关闭。
+
+### Open WebUI 生产配置收口已完成
+
+- 当前 Windows Docker 验收实例使用 `WEBUI_AUTH=true`、`ENABLE_SIGNUP=false`、`ENABLE_LOGIN_FORM=true` 和 `BYPASS_MODEL_ACCESS_CONTROL=false`。匿名注册请求返回 403。
+- Open WebUI 的函数记录仍只有 `law_workbench_case_aware`。另建的模型记录使用 manifold 实际 ID `law_workbench_case_aware.law-workbench`，所有者为管理员，`access_grant` 只包含甲、乙测试用户的 `read` 权限。管理员、甲用户和乙用户均可见，未授权普通用户不可见。
+- 反向代理信任验收已覆盖无令牌 401、错误令牌 401、通用 `X-Forwarded-User` 伪造 403、身份与 metadata 不一致 403、跨案件访问 403，以及正确身份头和令牌的成员列表访问。
+- 代理必须先完成 Open WebUI 登录，剥离客户端传入的 `X-OpenWebUI-User-*`，再注入真实身份头和工作台 Bearer Token。工作台不读取通用 `X-Forwarded-User`。
 
 ## 5. AC-01 到 AC-12 验收矩阵
 

@@ -21,6 +21,26 @@ python platform/launch.py --data-dir data/openwebui --no-browser
 
 - Open WebUI 会把 `__user__` 中的 `id`、`email` 和 `role` 传给 Pipe。Pipe 将这些字段放入请求 `metadata`，并发送为 `X-OpenWebUI-User-ID`、`X-OpenWebUI-User-Email` 和 `X-OpenWebUI-User-Role` 请求头。
 - 生产或联调环境必须在 Pipe 的 `WORKBENCH_TOKEN` 和 Open WebUI 进程的 `WORKBENCH_OPENWEBUI_TOKEN` 中使用同一个 Bearer Token。后端只在令牌通过时信任用户身份头，身份字段和可信请求头不一致会返回 `identity_mismatch`。
+- 反向代理必须先完成 Open WebUI 登录，再剥离客户端传入的 `X-OpenWebUI-User-*`，由受信代理重新注入这三个头，并同时附带工作台 Bearer Token。工作台不读取通用的 `X-Forwarded-User`，缺少或错误令牌返回 401，令牌正确但身份缺失返回 403。
+- 生产 Open WebUI 必须使用 `WEBUI_AUTH=true`、`ENABLE_SIGNUP=false`、`ENABLE_LOGIN_FORM=true` 和 `BYPASS_MODEL_ACCESS_CONTROL=false`。`WEBUI_SECRET_KEY` 应由部署密钥管理持久化，不能依赖 `start.sh` 临时生成，否则容器重建会使登录会话失效。`CORS_ALLOW_ORIGIN` 应设置为实际页面地址，不要保留通配符。
+- Pipe 的函数记录和 Pipe 模型是两层数据。`is_global` 只控制函数动作或过滤器的启用范围，不提供模型访问控制。关闭 `BYPASS_MODEL_ACCESS_CONTROL` 后，管理员应在 `/api/v1/models/create` 建立 `law_workbench_case_aware.law-workbench` 模型记录，再只授予目标用户或目标用户组 `read` 权限。不要使用 `user:*`，也不要把函数源码更新当成模型授权更新。
+
+管理员创建最小模型记录时，使用实际 manifold ID，并把 `A_USER_ID`、`B_USER_ID` 替换成 Open WebUI 用户 ID。创建后刷新模型列表或重启 Open WebUI，使访问控制缓存重新加载。
+
+```json
+{
+  "id": "law_workbench_case_aware.law-workbench",
+  "name": "法律研究工作台",
+  "base_model_id": null,
+  "meta": {},
+  "params": {},
+  "is_active": true,
+  "access_grants": [
+    {"principal_type": "user", "principal_id": "A_USER_ID", "permission": "read"},
+    {"principal_type": "user", "principal_id": "B_USER_ID", "permission": "read"}
+  ]
+}
+```
 - 案件下拉使用 `GET /openwebui/v1/cases`。普通用户只看到 `case_members` 中包含自己用户 ID 的案件，管理员可以看到全部案件。没有可信身份时，私有案件请求返回 `case_identity_required`。
 - 案件成员由管理员通过 `POST /api/cases/{case_id}/members` 管理，成员角色包括 `owner`、`editor` 和 `viewer`。普通用户直接选择无权案件时，研究接口返回 `403 case_access_denied`，不会创建任务或调用模型。
 - 新建案件时可以由管理员提交 `owner_user_id`。成员关系会随 ZIP 迁移包备份和恢复。
@@ -38,10 +58,16 @@ python platform/launch.py --data-dir data/openwebui --no-browser
 
 自动化验收覆盖成员列表过滤、管理员全量可见、未授权案件 403、身份伪造拒绝、成员管理权限和 Pipe 身份字段映射。Windows 本机已完成真实密码账号登录和用户 ID 记录，生产反向代理信任边界仍需现场复验。
 
+### 生产配置收口验收
+
+- 当前 Windows Docker 验收实例使用 `ENABLE_SIGNUP=false` 和 `BYPASS_MODEL_ACCESS_CONTROL=false`。匿名 `POST /api/v1/auths/signup` 返回 403。
+- `model` 表中只为 `law_workbench_case_aware.law-workbench` 建立一条工作台模型记录，所有者是管理员，`access_grant` 仅授予甲、乙两个测试用户 `read`。管理员、甲用户和乙用户的模型过滤与聊天访问检查均通过，未授权普通用户不可见且访问检查拒绝。
+- 反向代理信任边界已验证。无 Bearer Token 返回 401，错误 Token 返回 401，只有通用 `X-Forwarded-User` 返回 403，可信身份头与 metadata 不一致返回 403，跨案件访问返回 403。代理必须先认证并剥离客户端伪造的 `X-OpenWebUI-User-*`，再注入真实身份头和工作台 Token。
+
 ## 双账号登录验收
 
-- 本机验收容器使用 `WEBUI_AUTH=true`。创建测试账号时临时打开 `ENABLE_SIGNUP=true`，两个账号均批准为普通 `user`，不把密码写入项目或日志。
-- 由于共享 Pipe 模型默认受 Open WebUI 模型可见性控制，本机验收临时使用 `BYPASS_MODEL_ACCESS_CONTROL=true`。生产环境应改成最小化的函数可见范围配置，并关闭公开注册。
+- 本机测试账号创建阶段曾临时打开 `ENABLE_SIGNUP=true`，账号建立后已关闭。生产环境必须保持 `ENABLE_SIGNUP=false`，不把密码写入项目或日志。
+- 早期页面验收曾临时使用 `BYPASS_MODEL_ACCESS_CONTROL=true`。当前验收已改为 `false`，并通过模型记录和两个用户级 `read` 授权保留最小可见范围。
 - Open WebUI 会把函数源码持久化到自己的数据库。更新仓库里的 Pipe 后必须在 Settings → Functions 重新保存或重新导入，否则页面可能继续运行旧版本，导致身份请求头缺失。
 - 给甲用户授予 `ui-case-a`，给乙用户授予 `ui-case-b`。甲用户的 `CASE_ID` 下拉只能出现公开资料和甲案，乙用户只能出现公开资料和乙案。
 - 甲用户访问乙案时页面显示 `403 case_access_denied`。乙用户回答只含乙案材料和来源。

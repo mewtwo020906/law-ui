@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hmac
 import os
 import time
 import uuid
@@ -180,12 +181,17 @@ def parse_chat_request(payload: Mapping[str, Any], *, request_id: str | None = N
     )
 
 
+def _shared_token_matches(headers: Mapping[str, str]) -> bool:
+    expected = os.environ.get("WORKBENCH_OPENWEBUI_TOKEN", "").strip()
+    supplied = headers.get("Authorization", "")
+    return bool(expected and hmac.compare_digest(supplied, f"Bearer {expected}"))
+
+
 def authorize(headers: Mapping[str, str]) -> OpenWebUIIdentity:
     expected = os.environ.get("WORKBENCH_OPENWEBUI_TOKEN", "").strip()
     if not expected:
         return OpenWebUIIdentity()
-    supplied = headers.get("Authorization", "")
-    if supplied != f"Bearer {expected}":
+    if not _shared_token_matches(headers):
         raise OpenWebUIError("Open WebUI authorization failed", "unauthorized", 401)
     return OpenWebUIIdentity(
         user_id=_optional_text(headers.get("X-OpenWebUI-User-ID"), "user_id", max_length=200),
@@ -196,9 +202,7 @@ def authorize(headers: Mapping[str, str]) -> OpenWebUIIdentity:
 
 def identity_is_trusted(headers: Mapping[str, str]) -> bool:
     """Return whether a user identity came through the configured shared token boundary."""
-    expected = os.environ.get("WORKBENCH_OPENWEBUI_TOKEN", "").strip()
-    supplied = headers.get("Authorization", "")
-    return bool(expected and supplied == f"Bearer {expected}")
+    return _shared_token_matches(headers)
 
 
 def bind_conversation(bindings: dict[str, str], conversation_id: str | None, case_id: str | None) -> None:
