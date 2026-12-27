@@ -16,9 +16,9 @@ Open WebUI 集成尚未纳入本基线。后续集成须通过独立的适配层
 | --- | --- |
 | 仓库 | `cross-platform-workbench` |
 | 分支 | `main` |
-| 提交 | `4e195ce991cf87766361445c1374ec76936ebb64` |
-| 提交说明 | `feat: preserve imported original files` |
-| 提交时间 | 2026-12-27 01:10:05 +08:00 |
+| 提交 | `423329f00af9d6232aa546e4d7bfa7dd218bf17a` |
+| 提交说明 | `feat: add cross-platform backup packages` |
+| 提交时间 | 2026-12-27 17:50:36 +08:00 |
 | 工作区状态 | 干净，跟踪 `origin/main` |
 | Python | 3.12.7 |
 | python-docx | 1.2.0 |
