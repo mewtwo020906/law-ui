@@ -16,9 +16,9 @@ Open WebUI 集成尚未纳入本基线。后续集成须通过独立的适配层
 | --- | --- |
 | 仓库 | `cross-platform-workbench` |
 | 分支 | `main` |
-| 提交 | `6407d3510e65ba83c3a448e1f7689c9f31df6930` |
-| 提交说明 | `feat: add cross-platform source bundles` |
-| 提交时间 | 2026-12-27 18:05:55 +08:00 |
+| 提交 | `25764a1c4d1d166a42dbf963d3ded8426585520c` |
+| 提交说明 | `fix: preserve macOS launcher executable mode` |
+| 提交时间 | 2026-12-27 18:07:14 +08:00 |
 | 工作区状态 | 干净，跟踪 `origin/main` |
 | Python | 3.12.7 |
 | python-docx | 1.2.0 |
@@ -139,6 +139,7 @@ Open WebUI 集成尚未纳入本基线。后续集成须通过独立的适配层
 - 包内使用统一的 POSIX 相对路径和 `package-manifest.json`，记录版本、目标平台、文件大小和 SHA-256。用户资料、数据库、导出文件、原件、环境文件、密钥和 Git 元数据不会进入包。
 - `platform/launch.py` 新增 `--data-dir`，统一指定 SQLite、`originals` 和 `exports` 目录，启动时仍从启动器自身路径定位后端和前端。
 - 修正 Windows 启动脚本的虚拟环境路径，并保留 `ZAXI_PYTHON`、系统 Python 和 `py -3.12` 的回退顺序。
+- macOS 启动脚本在源码检出和 ZIP 解包时保留可执行权限。
 - `tests/test_packaging.py` 覆盖两个目标包的清单哈希和排除规则、从随机工作目录启动、Windows `.cmd` smoke test、macOS shell 入口路径检查，以及解包应用在新数据目录恢复 ZIP 迁移包后再次启动。
 - 当前 Windows 自动化证据已完成。macOS 原生 shell 和 Chrome 仍需要在目标 macOS 执行同一命令并保留现场输出。
 
