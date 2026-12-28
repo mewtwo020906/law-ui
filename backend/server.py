@@ -25,6 +25,7 @@ try:
     from .law_code_manifest import build_law_code_manifest
     from .legal_skills import LegalSkillCatalog
     from .web_search import WebSearchError, search_web, stable_result_id
+    from .wechat_importer import build_import_plan
 except ImportError:
     from exporter import ExportError, export_docx
     from model_provider import ModelProvider, ProviderNotConfigured
@@ -36,6 +37,7 @@ except ImportError:
     from law_code_manifest import build_law_code_manifest
     from legal_skills import LegalSkillCatalog
     from web_search import WebSearchError, search_web, stable_result_id
+    from wechat_importer import build_import_plan
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 VERSION = "0.4.0"
@@ -459,7 +461,7 @@ class ApiHandler(BaseHTTPRequestHandler):
                                  "law_code": build_law_code_manifest(),
                                  "provider": {**self.app.provider.status(), "provider_id": self.app.active_provider_id},
                                  "api_version": VERSION,
-                                 "features": ["import", "search", "case_isolation", "research_tasks", "research_flow_s00_s09", "writing_cards", "backup_restore", "official_historical_sources", "case_import", "scholar_mode", "docx_export", "export_records", "original_file_storage", "external_material_manifest", "soft_delete", "backup_integrity", "law_code_manifest", "legal_skills", "web_search"]})
+                                 "features": ["import", "wechat_miniprogram_import", "search", "case_isolation", "research_tasks", "research_flow_s00_s09", "writing_cards", "backup_restore", "official_historical_sources", "case_import", "scholar_mode", "docx_export", "export_records", "original_file_storage", "external_material_manifest", "soft_delete", "backup_integrity", "law_code_manifest", "legal_skills", "web_search"]})
                 return
             if route == "/api/law-code/manifest":
                 self._json(200, {"ok": True, "manifest": build_law_code_manifest()})
@@ -638,6 +640,21 @@ class ApiHandler(BaseHTTPRequestHandler):
                         items.append({"status": "failed", "filename": item.get("filename") or item.get("name"), "reason": str(error)})
                 counts = {key: sum(1 for item in items if item.get("status") == key) for key in ("imported", "versioned", "duplicate", "failed")}
                 self._json(200, {"ok": True, "counts": counts, "items": items})
+                return
+            if route == "/api/wechat-miniprogram/import":
+                files = data.get("files")
+                case_id, visibility = data.get("case_id"), data.get("visibility", "public")
+                plan = build_import_plan(files)
+                items = []
+                for item in plan["documents"]:
+                    try:
+                        items.append(self.app.storage.import_payload(item, case_id=case_id, visibility=visibility))
+                    except (ValueError, OSError) as error:
+                        items.append({"status": "failed", "filename": item.get("filename"), "reason": str(error)})
+                counts = {key: sum(1 for item in items if item.get("status") == key)
+                          for key in ("imported", "versioned", "duplicate", "failed")}
+                self._json(200, {"ok": True, "project": plan["project"], "summary": plan["summary"],
+                                 "counts": counts, "items": items, "skipped": plan["skipped"]})
                 return
             if route == "/api/case-records/import":
                 files = data.get("files")
@@ -877,4 +894,3 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

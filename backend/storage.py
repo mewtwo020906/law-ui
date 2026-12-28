@@ -101,7 +101,8 @@ def _plain_metadata(text: str, filename: str) -> tuple[dict[str, str], str]:
 
 def extract_bytes(filename: str, raw: bytes) -> tuple[dict[str, str], str, str]:
     suffix = Path(filename).suffix.lower()
-    if suffix in {".txt", ".md", ".markdown", ""}:
+    if suffix in {".txt", ".md", ".markdown", ".wxml", ".wxss", ".wxs", ".js", ".ts",
+                  ".json", ".css", ".less", ".scss", ""}:
         text = raw.decode("utf-8-sig", errors="replace")
         metadata, body = _plain_metadata(text, filename)
         return metadata, body, suffix.lstrip(".") or "txt"

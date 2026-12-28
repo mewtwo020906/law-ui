@@ -67,6 +67,8 @@ python3 platform/launch.py --check --no-browser --data-dir "$HOME/LawWorkbenchDa
 
 - SQLite 资料库，公开资料与 `case_id` 私人资料隔离
 - PDF、DOCX、TXT、MD 导入，支持一批文件
+- Vant 页面支持微信小程序源码 ZIP 或项目文件夹导入，自动识别 `project.config.json`、`app.json` 和页面清单
+- 小程序导入只保存 WXML、WXSS、JS、TS、JSON、CSS 等文本，跳过图片、依赖目录和 `.wxapkg` 编译包并说明原因
 - 导入资料和带原始字节的案例会在 SQLite 同级 `originals` 目录保存原件，数据库保存相对路径、大小和 SHA-256
 - 历史格式的标题、类别、来源、原链接、发布日期、施行日期元数据
 - 重复内容幂等处理，更新内容创建新版本，不静默覆盖旧版本
@@ -98,6 +100,7 @@ python3 platform/launch.py --check --no-browser --data-dir "$HOME/LawWorkbenchDa
 - `GET /api/scholars`，`GET /api/scholars/books?scholar=...`，`POST /api/scholars/import`，`POST /api/scholars/search`
 - `GET /api/search?q=...`，`POST /api/search`
 - `POST /api/import`，JSON 结构为 `{"files":[{"filename":"a.txt","content_base64":"..."}],"case_id":null,"visibility":"public"}`
+- `POST /api/wechat-miniprogram/import`，JSON 结构为 `{"files":[{"filename":"project.zip","content_base64":"..."}],"case_id":null,"visibility":"public"}`。也可以把项目文件夹中的多个相对路径文件放在 `files` 数组中
 - `POST /api/research`，JSON 结构为 `{"question":"...","case_id":null,"external_allowed":false,"external_confirmed":false,"law_name":null,"law_date":null,"law_article":null}`。提供法源字段时，S04 会按指定日期查询官方历史版本
 - `GET /api/tasks?q=...&created_from=YYYY-MM-DD&created_to=YYYY-MM-DD&case_id=...` 查询历史任务，`GET /api/tasks/<id>`，`DELETE /api/tasks/<id>` 删除会话并保留软删除快照
 - `GET /api/cards`，`POST /api/cards`，`GET/POST/DELETE /api/cards/<id>` 用于保存和管理用户确认后的通用写法卡
