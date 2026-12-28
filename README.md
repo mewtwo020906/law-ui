@@ -14,7 +14,7 @@ python platform/demo.py
 
 然后打开终端显示的 `http://127.0.0.1:5174/demo.html`。macOS 使用 `python3 platform/demo.py`。关闭时按 `Ctrl+C`。
 
-正式前端也支持演示模式。启动标准工作台后，打开 `http://127.0.0.1:5173/?demo=1`，或在页面内打开「演示模式」。演示模式可以关闭开关返回正式流程。完整的旧版工具和高级功能仍保留在 `http://127.0.0.1:5173/classic.html?backend=...`。
+正式前端也支持演示模式。启动标准工作台后，打开 `http://127.0.0.1:5173/?demo=1`，或在页面内打开「演示模式」。演示模式可以关闭开关返回正式流程。模型设置已经迁移到 Vant 页面，可直接配置、切换并测试 OpenAI 兼容服务。完整的旧版工具和高级功能仍保留在 `http://127.0.0.1:5173/classic.html?backend=...`。
 
 网页端使用 Vue 3 和 Vant 4 组件库，Vant 依赖已打包到项目内，启动时不需要从 CDN 下载。Vant Weapp 是微信小程序版本，当前浏览器工作台使用对应的 Vant Vue 版本。
 
@@ -109,7 +109,7 @@ python3 platform/launch.py --check --no-browser --data-dir "$HOME/LawWorkbenchDa
 - `POST /api/restore` 合并恢复备份并在写入前校验整包 SHA-256 和正文哈希
 - `POST /api/restore` 也接受 `backup_package_base64`，用于恢复 ZIP 迁移包
 - `GET /api/tasks/<id>/export`
-- `POST /api/provider`，`POST /api/provider/test`
+- `GET /api/providers`，`POST /api/provider`，`POST /api/provider/test`，`POST /api/providers/switch`
 - `POST /api/provider/clear-key` 清除当前或指定供应商的内存密钥和密钥引用
 - `POST /api/chat` 保留基础 OpenAI 兼容聊天接口
 - `POST /api/echo` 用于链路检查
@@ -127,7 +127,7 @@ python backend/cli.py --query "公司法" --case-id case_xxx
 
 ## 模型设置和保密
 
-模型设置页面使用 OpenAI 兼容的 `/chat/completions`。API 密钥只保存在当前后端进程的内存中，不写入源码、SQLite、日志或 Word。没有配置模型时，本机资料导入、检索、历史和导出仍然可用。外发关闭时，研究接口不会调用模型服务。
+Vant 页面中的「模型设置」使用 OpenAI 兼容的 `/chat/completions`，可以填写服务名称、API 地址、模型名和 API Key，保存后直接发起连接测试，也可以切换已保存供应商或清除当前密钥。API 密钥只保存在当前后端进程的内存中，不写入源码、SQLite、日志或 Word。没有配置模型时，本机资料导入、检索、历史和导出仍然可用。外发关闭时，研究接口不会调用模型服务。演示模式会禁用真实配置和测试，关闭演示模式后才会连接本机后端。
 
 ## 法律技能库
 

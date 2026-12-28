@@ -48,6 +48,13 @@ class DemoTests(unittest.TestCase):
         self.assertTrue((bundle / "index.html").is_file())
         self.assertTrue(list((bundle / "assets").glob("*.js")))
         self.assertTrue(list((bundle / "assets").glob("*.css")))
+        self.assertIn("模型设置", app)
+        self.assertIn("保存并测试", app)
+        self.assertIn("/api/providers", app)
+        self.assertIn("/api/provider", app)
+        self.assertIn("/api/provider/test", app)
+        self.assertIn("/api/providers/switch", app)
+        self.assertIn("/api/provider/clear-key", app)
 
     def test_demo_server_check_passes(self) -> None:
         result = subprocess.run(
