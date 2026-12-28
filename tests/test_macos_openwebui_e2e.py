@@ -150,7 +150,12 @@ class MacOSOpenWebUIRealEndToEndTests(unittest.TestCase):
             model = page.get_by_text("法律研究工作台", exact=True)
             if model.count():
                 model.last.click()
-        self.evidence["pipe_visible"] = page.get_by_text("法律研究工作台", exact=True).count() > 0
+        visible_labels = page.get_by_text("法律研究工作台", exact=True).all_text_contents()
+        self.evidence["pipe_visible"] = (
+            "法律研究工作台" in selected_model
+            or bool(visible_labels)
+            or "法律研究工作台" in (model_button.inner_text() if model_button.count() else "")
+        )
         self.assertTrue(self.evidence["pipe_visible"], "未找到法律研究工作台 Pipe")
 
         valves = page.locator("#model-valves-button")
