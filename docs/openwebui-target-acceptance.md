@@ -90,10 +90,15 @@ python integrations/accept_openwebui_directory.py --platform windows --env-file 
 目标 macOS 上可以先运行跨平台恢复测试，再运行原生浏览器测试。
 
 ```bash
+chmod +x platform/start_macos.command platform/start_openwebui.command
+mkdir -p records/macos-chrome
+export WORKBENCH_MACOS_EVIDENCE_DIR="$PWD/records/macos-chrome"
 python -m unittest tests.test_cross_platform_acceptance -q
-python -m unittest tests.test_macos_chrome_e2e -q
+python -m unittest tests.test_macos_chrome_e2e -v
 python integrations/accept_openwebui_directory.py --platform macos --env-file <runtime-env-file> --require-provider --check-scim --user-id DIRECTORY_USER_ID --user-email DIRECTORY_USER_EMAIL --case-id CASE_A_ID --forbidden-case-id CASE_B_ID --record records/macos-directory.json
 ```
+
+`test_macos_chrome_e2e` 会先通过 `platform/start_macos.command --check` 验证原生启动入口，然后使用系统安装的 Google Chrome 完成页面连接、资料导入、检索、供应商连接、S00–S09 研究、Word 下载、外发确认、刷新和历史会话回查。设置 `WORKBENCH_MACOS_EVIDENCE_DIR` 后，测试会写入 `macos-chrome-e2e.json`、研究结果截图和历史会话截图。证据文件不保存密钥或模型请求正文。
 
 目标机器不能把 Windows 的测试数据库、浏览器 cookie 或 Open WebUI secret 复制到 macOS。换机前后只迁移工作台备份包和经过审核的 Open WebUI 配置。
 

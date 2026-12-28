@@ -13,9 +13,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from urllib.parse import quote
 import zipfile
@@ -47,6 +49,31 @@ def _free_port() -> int:
         return int(sock.getsockname()[1])
 
 
+def _port_is_open(port: int) -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.settimeout(.2)
+        return sock.connect_ex(("127.0.0.1", port)) == 0
+
+
+def _wait_for_port(port: int, expected: bool, timeout: float = 5.0) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if _port_is_open(port) == expected:
+            return
+        time.sleep(.05)
+    state = "open" if expected else "closed"
+    raise AssertionError(f"macOS smoke test port {port} did not become {state}")
+
+
+def _evidence_dir() -> Path | None:
+    value = os.environ.get("WORKBENCH_MACOS_EVIDENCE_DIR", "").strip()
+    if not value:
+        return None
+    path = Path(value).expanduser().resolve()
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 class MacOSModelHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         size = int(self.headers.get("Content-Length", "0"))
@@ -71,6 +98,46 @@ class MacOSModelServer(ThreadingHTTPServer):
         self.received: list[dict] = []
 
 
+@unittest.skipUnless(sys.platform == "darwin", "requires macOS")
+class MacOSNativeLauncherSmokeTests(unittest.TestCase):
+    """Run the checked-in .command entry point on the target OS.
+
+    The browser test below starts the two services directly so it can keep
+    tighter control over the process handles.  This separate smoke test
+    exercises the actual double-click entry point and verifies that
+    ``--check`` leaves no listener behind.
+    """
+
+    def test_start_macos_command_check_starts_and_cleans_services(self) -> None:
+        backend_port = _free_port()
+        frontend_port = _free_port()
+        while frontend_port == backend_port:
+            frontend_port = _free_port()
+        script = ROOT / "platform" / "start_macos.command"
+        self.assertTrue(script.is_file())
+        with tempfile.TemporaryDirectory(prefix="workbench-macos-launcher-") as directory:
+            environment = os.environ.copy()
+            environment["ZAXI_PYTHON"] = sys.executable
+            environment["WORKBENCH_DATA_DIR"] = str(Path(directory) / "data")
+            result = subprocess.run(
+                [str(script), "--check", "--no-browser", "--backend-port", str(backend_port),
+                 "--frontend-port", str(frontend_port)],
+                cwd=str(ROOT),
+                env=environment,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=30,
+            )
+        self.assertEqual(result.returncode, 0, msg=result.stderr or result.stdout)
+        payload = json.loads(result.stdout.splitlines()[0])
+        self.assertTrue(payload["backend"]["ok"])
+        self.assertIn(f"127.0.0.1:{frontend_port}/", payload["frontend"])
+        _wait_for_port(backend_port, False)
+        _wait_for_port(frontend_port, False)
+
+
 @unittest.skipUnless(
     sys.platform == "darwin" and sync_playwright is not None and MACOS_CHROME_PATH is not None,
     "requires macOS, Playwright, and an installed native Chrome executable",
@@ -83,6 +150,19 @@ class MacOSChromeNativeEndToEndTests(unittest.TestCase):
             frontend_port = _free_port()
         backend_url = f"http://127.0.0.1:{backend_port}"
         processes = []
+        evidence_root = _evidence_dir()
+        evidence = {
+            "platform": sys.platform,
+            "python": sys.executable,
+            "chrome_path": str(MACOS_CHROME_PATH),
+            "backend_port": backend_port,
+            "frontend_port": frontend_port,
+            "browser_url": None,
+            "health_ok": False,
+            "model_requests": 0,
+            "research_completed": False,
+            "history_reopened": False,
+        }
         model_server = MacOSModelServer(("127.0.0.1", 0))
         model_thread = threading.Thread(target=model_server.serve_forever, daemon=True)
         model_thread.start()
@@ -97,6 +177,7 @@ class MacOSChromeNativeEndToEndTests(unittest.TestCase):
                 processes.append(launch._start_backend(python, backend_port, None, None))
                 health = launch._wait(f"{backend_url}/api/health", processes)
                 self.assertTrue(health.get("ok"))
+                evidence["health_ok"] = True
                 processes.append(launch._start_frontend(python, frontend_port))
                 launch._wait(f"http://127.0.0.1:{frontend_port}/", processes, json_response=False)
 
@@ -110,6 +191,7 @@ class MacOSChromeNativeEndToEndTests(unittest.TestCase):
                     try:
                         page = browser.new_page(viewport={"width": 1280, "height": 1600})
                         url = f"http://127.0.0.1:{frontend_port}/index.html?backend={quote(backend_url, safe='')}"
+                        evidence["browser_url"] = url
                         page.goto(url, wait_until="networkidle")
                         expect(page.locator("#status")).to_have_text("\u540e\u7aef\u5df2\u8fde\u63a5", timeout=8_000)
                         expect(page.locator("#lawCodeStatus")).to_contain_text("\u672a\u914d\u7f6e", timeout=8_000)
@@ -149,6 +231,9 @@ class MacOSChromeNativeEndToEndTests(unittest.TestCase):
                         expect(page.locator("#researchResult")).to_contain_text("MACOS_RESEARCH_FACT", timeout=12_000)
                         expect(page.locator("#researchResult .step-list li")).to_have_count(10)
                         expect(page.locator("#researchResult .citation")).to_have_count(3)
+                        evidence["research_completed"] = True
+                        if evidence_root:
+                            page.screenshot(path=str(evidence_root / "macos-research-result.png"), full_page=True)
                         with page.expect_download(timeout=8_000) as download_info:
                             page.locator("#researchResult .button-link").click()
                         download_path = download_info.value.path()
@@ -173,12 +258,16 @@ class MacOSChromeNativeEndToEndTests(unittest.TestCase):
                         expect(page.locator("#researchResult")).to_contain_text("MACOS_EXTERNAL_TOKEN external model success", timeout=12_000)
                         expect(page.locator("#researchResult")).to_contain_text("model_call_status", timeout=12_000)
                         self.assertEqual(len(model_server.received), 2)
+                        evidence["model_requests"] = len(model_server.received)
                         page.reload(wait_until="networkidle")
                         expect(page.locator("#status")).to_have_text("\u540e\u7aef\u5df2\u8fde\u63a5", timeout=8_000)
                         expect(page.locator("#documents")).to_contain_text("macos-native", timeout=8_000)
                         expect(page.locator("#history")).to_contain_text(question, timeout=8_000)
                         page.locator("#history [data-task]").first.click()
                         expect(page.locator("#researchResult .citation")).to_have_count(3)
+                        evidence["history_reopened"] = True
+                        if evidence_root:
+                            page.screenshot(path=str(evidence_root / "macos-history-reopened.png"), full_page=True)
                         self.assertIn("backend=", page.url)
                     finally:
                         browser.close()
@@ -188,9 +277,16 @@ class MacOSChromeNativeEndToEndTests(unittest.TestCase):
                 os.environ.clear()
                 os.environ.update(previous_environment)
                 launch._stop(processes)
+                _wait_for_port(backend_port, False)
+                _wait_for_port(frontend_port, False)
                 model_server.shutdown()
                 model_server.server_close()
                 model_thread.join(timeout=2)
+                if evidence_root:
+                    (evidence_root / "macos-chrome-e2e.json").write_text(
+                        json.dumps(evidence, ensure_ascii=False, indent=2) + "\n",
+                        encoding="utf-8",
+                    )
 
 
 if __name__ == "__main__":

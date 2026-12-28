@@ -173,6 +173,80 @@ class PortableBundleTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, msg=result.stderr or result.stdout)
             self.assertTrue(json.loads(result.stdout)["backend"]["ok"])
 
+    def test_macos_bundle_can_start_after_backup_restore_to_new_data_directory(self) -> None:
+        """Exercise the macOS-target bundle against a restored data directory.
+
+        The command-file itself is only executable on macOS, so the portable
+        test invokes the bundled ``launch.py`` with the same data-directory
+        contract.  The native ``start_macos.command`` and Chrome run remain a
+        separate target-machine check in ``test_macos_chrome_e2e.py``.
+        """
+        with tempfile.TemporaryDirectory() as folder:
+            folder_path = Path(folder)
+            source = Storage(folder_path / "source" / "workbench.sqlite3")
+            try:
+                source.import_payload(
+                    {"filename": "macOS换机原件.txt", "content": "标题：macOS换机原件\n正文：MACOS_PACKAGE_TOKEN。"},
+                    visibility="public",
+                )
+                task = source.create_task("macOS 换机导出")
+                record = source.create_export_record(task["id"])
+                export_bytes = b"macos-portable-export"
+                export_path = source.resolve_export_path(record["relative_path"])
+                export_path.parent.mkdir(parents=True, exist_ok=True)
+                export_path.write_bytes(export_bytes)
+                source.finish_export_record(record["id"], status="completed", file_size=len(export_bytes))
+                backup_package = source.create_backup_package()
+            finally:
+                source.close()
+
+            data_dir = folder_path / "macos-restored-data"
+            target = Storage(data_dir / "workbench.sqlite3")
+            try:
+                counts = target.restore_backup_package(backup_package)
+                self.assertEqual(counts["export_records_added"], 1)
+                document = next(item for item in target.list_documents() if item["title"] == "macOS换机原件")
+                original = target.resolve_original_path(document["original_path"])
+                self.assertEqual(original.read_text(encoding="utf-8"), "标题：macOS换机原件\n正文：MACOS_PACKAGE_TOKEN。")
+                restored_record = target.list_export_records()[0]
+                self.assertEqual(target.resolve_export_path(restored_record["relative_path"]).read_bytes(), export_bytes)
+            finally:
+                target.close()
+
+            app_dir = folder_path / "macos-restored-app"
+            app_dir.mkdir()
+            archive_path = package_builder.build_bundle("macos", folder_path / "bundle")
+            with zipfile.ZipFile(archive_path) as archive:
+                archive.extractall(app_dir)
+                mode = (archive.getinfo("platform/start_macos.command").external_attr >> 16) & 0o777
+            self.assertEqual(mode, 0o755)
+
+            run_dir = folder_path / "unrelated-working-directory"
+            run_dir.mkdir()
+            backend_port, frontend_port = self._free_port_pair()
+            environment = os.environ.copy()
+            environment["PYTHONUTF8"] = "1"
+            result = subprocess.run(
+                [
+                    sys.executable, str(app_dir / "platform" / "launch.py"),
+                    "--check", "--no-browser",
+                    "--backend-port", str(backend_port),
+                    "--frontend-port", str(frontend_port),
+                    "--data-dir", str(data_dir),
+                ],
+                cwd=run_dir,
+                env=environment,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=20,
+            )
+            self.assertEqual(result.returncode, 0, msg=result.stderr or result.stdout)
+            payload = json.loads(result.stdout)
+            self.assertTrue(payload["backend"]["ok"])
+            self.assertIn(f"127.0.0.1:{frontend_port}/", payload["frontend"])
+
     @unittest.skipUnless(os.name == "nt", "Windows command-file smoke test")
     def test_windows_command_file_starts_from_another_working_directory(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
@@ -203,7 +277,17 @@ class PortableBundleTests(unittest.TestCase):
         self.assertTrue(script.startswith("#!/bin/sh\n"))
         self.assertIn('cd -P "$(dirname "$0")/.."', script)
         self.assertIn('WORKBENCH_DATA_DIR="${HOME}/Library/Application Support/LawWorkbench/data"', script)
-        self.assertIn('exec python3 platform/launch.py "$@"', script)
+        self.assertIn('elif [ -x ".venv/bin/python" ]', script)
+        self.assertIn("sys.version_info >= (3, 12)", script)
+        self.assertIn('exec "$python_command" platform/launch.py "$@"', script)
+
+    def test_macos_openwebui_command_uses_project_python_and_version_check(self) -> None:
+        script = (ROOT / "platform" / "start_openwebui.command").read_text(encoding="utf-8")
+        self.assertTrue(script.startswith("#!/bin/sh\n"))
+        self.assertIn('cd -P "$(dirname "$0")/.."', script)
+        self.assertIn('elif [ -x ".venv/bin/python" ]', script)
+        self.assertIn("sys.version_info >= (3, 12)", script)
+        self.assertIn('exec "$python_command" platform/start_openwebui.py "$@"', script)
 
     def test_start_scripts_have_user_data_defaults(self) -> None:
         windows = (ROOT / "platform" / "start_windows.cmd").read_text(encoding="utf-8")
