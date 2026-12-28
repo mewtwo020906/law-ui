@@ -22,7 +22,7 @@ If pythonCommand = "" Then
 End If
 
 shell.Run QuoteArgument(pythonCommand) & " -B -u " & _
-    QuoteArgument(rootDir & "\platform\start_openwebui.py") & " --windows-gui" & pythonArgs, 0, False
+    QuoteArgument(rootDir & "\platform\start_openwebui.py") & " --windows-gui --shell" & pythonArgs, 0, False
 
 Function FindPython(root, wsh, fileSystem)
     Dim customPython, candidate, pythonw, pathEntry, pathValue

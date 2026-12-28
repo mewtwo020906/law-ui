@@ -1,7 +1,8 @@
 """Start the workbench together with an already configured Open WebUI container.
 
 The first Open WebUI setup still happens once in the administrator UI. After
-that, this launcher reuses the named container and opens the Open WebUI page.
+that, this launcher reuses the named container and opens the branded workbench
+shell by default. Use ``--openwebui`` when the native Open WebUI page is needed.
 It never removes containers, volumes, or user data.
 """
 
@@ -20,6 +21,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import quote
 import webbrowser
 
 
@@ -207,6 +209,40 @@ def _default_data_dir() -> str:
     return str(Path.home() / "Library" / "Application Support" / "LawWorkbench" / "data")
 
 
+def _shell_url(backend_port: int, frontend_port: int) -> str:
+    backend_url = f"http://127.0.0.1:{backend_port}"
+    return f"http://127.0.0.1:{frontend_port}/?backend={quote(backend_url, safe='')}"
+
+
+def _find_free_port(start: int, limit: int = 100) -> int:
+    """Find an available localhost port when the requested shell port is busy."""
+    for port in range(max(1, start), min(65535, start + limit) + 1):
+        if _free_port(port):
+            return port
+    raise RuntimeError("没有可用的法律研究工作台前端端口。请关闭占用端口的程序后重试。")
+
+
+def _shell_frontend_ready(port: int) -> bool:
+    """Avoid reusing an unrelated service that happens to listen on 5173."""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=1) as response:
+            if response.status < 200 or response.status >= 400:
+                return False
+            body = response.read(64 * 1024).decode("utf-8", errors="ignore")
+        return "<title>法律研究工作台</title>" in body and "app.js" in body
+    except (OSError, urllib.error.URLError):
+        return False
+
+
+def _start_shell_frontend(port: int, environment: dict[str, str]) -> subprocess.Popen[str]:
+    """Start only the owned static shell when the backend is already running."""
+    return subprocess.Popen(
+        [_python(), "-m", "http.server", str(port), "--bind", "127.0.0.1", "--directory", str(ROOT / "frontend")],
+        cwd=str(ROOT), stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=environment,
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--container-name", default="law-workbench-openwebui")
@@ -216,6 +252,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--data-dir", default=_default_data_dir())
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--check", action="store_true", help="启动并检查工作台与 Open WebUI，然后退出")
+    parser.add_argument("--shell", action="store_true", help="打开法律研究工作台自有前端壳")
+    parser.add_argument("--openwebui", action="store_true", help="打开原生 Open WebUI 页面")
     parser.add_argument("--windows-gui", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     gui = bool(args.windows_gui and os.name == "nt")
@@ -236,13 +274,28 @@ def main(argv: list[str] | None = None) -> int:
         _append_launcher_log(f"REUSE container={container_name}")
 
     process: subprocess.Popen[str] | None = None
+    frontend_process: subprocess.Popen[str] | None = None
     backend_reused = False
-    if not _free_port(args.backend_port) or not _free_port(args.frontend_port):
-        if gui and _health(args.backend_port):
+    shell_mode = not args.openwebui
+    backend_free = _free_port(args.backend_port)
+    frontend_free = _free_port(args.frontend_port)
+    if not backend_free:
+        if (gui or shell_mode) and _health(args.backend_port):
             backend_reused = True
             _append_launcher_log(f"REUSE existing workbench backend_port={args.backend_port}")
         else:
             return _failure(5, "工作台端口已被占用。请先关闭已有工作台，或使用命令行指定其他端口。", gui=gui)
+    frontend_port = args.frontend_port
+    frontend_reused = False
+    if not frontend_free:
+        if shell_mode and backend_reused and _shell_frontend_ready(frontend_port):
+            frontend_reused = True
+        else:
+            try:
+                frontend_port = _find_free_port(frontend_port + 1)
+            except RuntimeError as exc:
+                return _failure(5, str(exc), gui=gui)
+            _append_launcher_log(f"FRONTEND port {args.frontend_port} busy; selected {frontend_port}")
 
     if not _container_running(container_name):
         started = _run(["docker", "start", container_name])
@@ -256,10 +309,10 @@ def main(argv: list[str] | None = None) -> int:
         environment["WORKBENCH_OPENWEBUI_TOKEN"] = token
     command = [
         _python(), "-B", "-u", str(LAUNCHER), "--no-browser",
-        "--backend-port", str(args.backend_port), "--frontend-port", str(args.frontend_port),
+        "--backend-port", str(args.backend_port), "--frontend-port", str(frontend_port),
         "--data-dir", str(Path(args.data_dir).expanduser()),
     ]
-    if not backend_reused:
+    if not backend_reused and (not shell_mode or not frontend_reused):
         try:
             process = subprocess.Popen(command, cwd=str(ROOT), env=environment, text=True)
         except OSError as exc:
@@ -272,25 +325,47 @@ def main(argv: list[str] | None = None) -> int:
             time.sleep(.2)
         if not _health(args.backend_port):
             return _failure(6, "工作台健康检查超时。", gui=gui)
+        if shell_mode and not frontend_reused and backend_reused:
+            try:
+                frontend_process = _start_shell_frontend(frontend_port, environment)
+            except OSError as exc:
+                return _failure(6, f"法律研究工作台前端无法启动：{exc}", gui=gui)
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                if frontend_process.poll() is not None:
+                    return _failure(6, f"法律研究工作台前端启动失败，退出码 {frontend_process.returncode}。", gui=gui)
+                if _shell_frontend_ready(frontend_port):
+                    break
+                time.sleep(.1)
+            else:
+                return _failure(6, "法律研究工作台前端健康检查超时。", gui=gui)
         openwebui_port = _container_port(container_name, args.openwebui_port)
         if not _wait_openwebui(openwebui_port):
             return _failure(7, "Open WebUI 健康检查超时。请确认容器日志和端口映射。", gui=gui)
         url = f"http://127.0.0.1:{openwebui_port}"
+        # ``--openwebui`` always wins so wrappers can pass ``--shell`` as their
+        # default without making the native-page compatibility switch useless.
+        shell_mode = not args.openwebui
         payload = {
             "backend": f"http://127.0.0.1:{args.backend_port}",
-            "workbench": f"http://127.0.0.1:{args.frontend_port}",
+            "workbench": f"http://127.0.0.1:{frontend_port}",
             "openwebui": url,
             "openwebui_health": True,
             "container": container_name,
             "workbench_reused": backend_reused,
+            "browser_target": "shell" if shell_mode else "openwebui",
         }
         _emit(sys.stdout, json.dumps(payload, ensure_ascii=False))
         _append_launcher_log(f"READY container={container_name} openwebui={url} reused={backend_reused}")
         if args.check:
             return 0
+        browser_url = _shell_url(args.backend_port, frontend_port) if shell_mode else url
         if not args.no_browser:
-            webbrowser.open(url)
-        _emit(sys.stdout, "工作台和 Open WebUI 已启动。按 Ctrl+C 关闭工作台。Open WebUI 容器会保持运行。")
+            webbrowser.open(browser_url)
+        if shell_mode:
+            _emit(sys.stdout, "法律研究工作台已启动。浏览器将打开自有前端壳。Open WebUI 容器会保持运行。")
+        else:
+            _emit(sys.stdout, "工作台和 Open WebUI 已启动。按 Ctrl+C 关闭工作台。Open WebUI 容器会保持运行。")
         while True:
             if process is not None and process.poll() is not None:
                 return process.returncode or 0
@@ -298,6 +373,8 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         return 0
     finally:
+        if frontend_process is not None:
+            _stop_workbench(frontend_process)
         _stop_workbench(process)
 
 

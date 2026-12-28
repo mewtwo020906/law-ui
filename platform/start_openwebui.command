@@ -19,4 +19,4 @@ if ! "$python_command" -c 'import sys; raise SystemExit(0 if sys.version_info >=
     printf '%s\n' '需要 Python 3.12 或更高版本，请设置 ZAXI_PYTHON 指向正确解释器。' >&2
     exit 2
 fi
-exec "$python_command" platform/start_openwebui.py "$@"
+exec "$python_command" platform/start_openwebui.py --shell "$@"

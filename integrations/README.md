@@ -51,7 +51,7 @@ Pipe 更新后必须在 Open WebUI 的 Functions 页面重新保存。Open WebUI
 - Windows 双击 `platform/start_openwebui_windows.cmd`
 - macOS Finder 双击 `platform/LawWorkbench.app`
 
-Windows 启动器和 macOS Finder 应用会检查 Docker 引擎，启动或复用 `law-workbench-openwebui` 容器，从容器环境读取工作台令牌，启动本地工作台，然后打开 Open WebUI。它们也会自动识别旧名称 `workbench-openwebui` 和 `open-webui`。Windows 双击入口会在后台运行，失败时弹窗并把诊断写入 `%LOCALAPPDATA%\LawWorkbench\logs\openwebui-launcher.log`。启动器不会删除容器、数据卷或资料。容器使用其他名称时，可以在命令行增加 `--container-name <名称>`。
+Windows 启动器和 macOS Finder 应用会检查 Docker 引擎，启动或复用 `law-workbench-openwebui` 容器，从容器环境读取工作台令牌，启动本地工作台，然后打开无 Open WebUI 字样的法律研究工作台自有前端壳。它们也会自动识别旧名称 `workbench-openwebui` 和 `open-webui`。需要检查原生容器页面时，可以在命令行增加 `--openwebui`。Windows 双击入口会在后台运行，失败时弹窗并把诊断写入 `%LOCALAPPDATA%\LawWorkbench\logs\openwebui-launcher.log`。启动器不会删除容器、数据卷或资料。容器使用其他名称时，可以在命令行增加 `--container-name <名称>`。
 
 Windows 的 Docker Desktop 权限只需配置一次。若弹窗提示无法访问 Docker Engine，请启动 Docker Desktop，并把当前账户加入 `docker-users` 组后重新登录 Windows。以后打开产品时直接双击 `platform/start_openwebui_windows.cmd` 即可。`--check` 仍保留给验收脚本使用，会在命令窗口中输出健康检查 JSON。
 

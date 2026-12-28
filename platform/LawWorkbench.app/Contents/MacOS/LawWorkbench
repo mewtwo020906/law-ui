@@ -28,21 +28,21 @@ fi
 if [ -f "$PID_FILE" ]; then
     old_pid="$(cat "$PID_FILE" 2>/dev/null || true)"
     if [ -n "$old_pid" ] && kill -0 "$old_pid" 2>/dev/null; then
-        /usr/bin/open "http://127.0.0.1:3000" >/dev/null 2>&1 || true
+        /usr/bin/open "http://127.0.0.1:5173/?backend=http%3A%2F%2F127.0.0.1%3A8765" >/dev/null 2>&1 || true
         exit 0
     fi
     rm -f "$PID_FILE"
 fi
 
-nohup "$python_command" -B -u "$ROOT/platform/start_openwebui.py" --no-browser --data-dir "$DATA_DIR" >"$LOG_FILE" 2>&1 &
+nohup "$python_command" -B -u "$ROOT/platform/start_openwebui.py" --shell --no-browser --data-dir "$DATA_DIR" >"$LOG_FILE" 2>&1 &
 launcher_pid=$!
 printf '%s\n' "$launcher_pid" > "$PID_FILE"
 
 (
     attempts=0
     while [ "$attempts" -lt 30 ]; do
-        if /usr/bin/curl -fsS --max-time 1 "http://127.0.0.1:3000/" >/dev/null 2>&1; then
-            /usr/bin/open "http://127.0.0.1:3000" >/dev/null 2>&1 || true
+        if /usr/bin/curl -fsS --max-time 1 "http://127.0.0.1:5173/" >/dev/null 2>&1; then
+            /usr/bin/open "http://127.0.0.1:5173/?backend=http%3A%2F%2F127.0.0.1%3A8765" >/dev/null 2>&1 || true
             exit 0
         fi
         if ! kill -0 "$launcher_pid" 2>/dev/null; then
@@ -52,7 +52,7 @@ printf '%s\n' "$launcher_pid" > "$PID_FILE"
         attempts=$((attempts + 1))
         sleep 1
     done
-    /usr/bin/osascript -e "display dialog \"Open WebUI 启动超时。请查看 $LOG_FILE\" with title \"Law Workbench\" buttons {\"好\"} default button \"好\""
+    /usr/bin/osascript -e "display dialog \"法律研究工作台启动超时。请查看 $LOG_FILE\" with title \"Law Workbench\" buttons {\"好\"} default button \"好\""
 ) >/dev/null 2>&1 &
 
 exit 0

@@ -291,7 +291,7 @@ class PortableBundleTests(unittest.TestCase):
         self.assertIn('cd -P "$(dirname "$0")/.."', script)
         self.assertIn('elif [ -x ".venv/bin/python" ]', script)
         self.assertIn("sys.version_info >= (3, 12)", script)
-        self.assertIn('exec "$python_command" platform/start_openwebui.py "$@"', script)
+        self.assertIn('exec "$python_command" platform/start_openwebui.py --shell "$@"', script)
 
     def test_macos_finder_app_is_only_in_macos_bundle_and_has_executable_entry(self) -> None:
         app_entry = ROOT / "platform" / "LawWorkbench.app" / "Contents" / "MacOS" / "LawWorkbench"
@@ -301,6 +301,8 @@ class PortableBundleTests(unittest.TestCase):
         app_script = app_entry.read_text(encoding="utf-8")
         self.assertIn("start_openwebui.py", app_script)
         self.assertIn("--no-browser", app_script)
+        self.assertIn("--shell", app_script)
+        self.assertIn("127.0.0.1:5173", app_script)
         self.assertIn("/usr/bin/open", app_script)
         self.assertIn("/usr/bin/osascript", app_script)
         with tempfile.TemporaryDirectory() as folder:

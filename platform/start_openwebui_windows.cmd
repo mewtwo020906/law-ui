@@ -21,19 +21,19 @@ if exist "%SystemRoot%\System32\wscript.exe" "%SystemRoot%\System32\wscript.exe"
 exit /b 2
 
 :hidden_custom
-start "" /b "%ZAXI_PYTHON%" -B -u "platform\start_openwebui.py" --windows-gui %*
+start "" /b "%ZAXI_PYTHON%" -B -u "platform\start_openwebui.py" --windows-gui --shell %*
 exit /b 0
 
 :hidden_venv
-start "" /b ".venv\Scripts\pythonw.exe" -B -u "platform\start_openwebui.py" --windows-gui %*
+start "" /b ".venv\Scripts\pythonw.exe" -B -u "platform\start_openwebui.py" --windows-gui --shell %*
 exit /b 0
 
 :hidden_venv_console
-start "" /b ".venv\Scripts\python.exe" -B -u "platform\start_openwebui.py" --windows-gui %*
+start "" /b ".venv\Scripts\python.exe" -B -u "platform\start_openwebui.py" --windows-gui --shell %*
 exit /b 0
 
 :hidden_path
-start "" /b "%PYTHONW%" -B -u "platform\start_openwebui.py" --windows-gui %*
+start "" /b "%PYTHONW%" -B -u "platform\start_openwebui.py" --windows-gui --shell %*
 exit /b 0
 
 :console

@@ -53,6 +53,12 @@ class OpenWebUILauncherTests(unittest.TestCase):
         with patch.object(start_openwebui.urllib.request, "urlopen", side_effect=open_url):
             self.assertTrue(start_openwebui._openwebui_health(3000))
 
+    def test_shell_url_binds_custom_backend_port(self) -> None:
+        self.assertEqual(
+            start_openwebui._shell_url(18765, 15173),
+            "http://127.0.0.1:15173/?backend=http%3A%2F%2F127.0.0.1%3A18765",
+        )
+
     def test_check_mode_reports_both_services_and_stops_only_workbench(self) -> None:
         fake_process = object()
         output = io.StringIO()
@@ -79,7 +85,34 @@ class OpenWebUILauncherTests(unittest.TestCase):
         payload = json.loads(output.getvalue().splitlines()[0])
         self.assertTrue(payload["openwebui_health"])
         self.assertEqual(payload["container"], "law-workbench-openwebui")
+        self.assertEqual(payload["browser_target"], "shell")
         entered[-2].assert_called_once_with(fake_process)
+
+    def test_openwebui_flag_selects_native_container_page(self) -> None:
+        fake_process = object()
+        output = io.StringIO()
+        patches = [
+            patch.object(start_openwebui, "_docker_available", return_value=(True, "24.0")),
+            patch.object(start_openwebui, "_resolve_container_name", return_value="law-workbench-openwebui"),
+            patch.object(start_openwebui, "_container_running", return_value=True),
+            patch.object(start_openwebui, "_container_token", return_value="test-token"),
+            patch.object(start_openwebui, "_container_port", return_value=3000),
+            patch.object(start_openwebui, "_free_port", return_value=True),
+            patch.object(start_openwebui, "_health", return_value=True),
+            patch.object(start_openwebui, "_wait_openwebui", return_value=True),
+            patch.object(start_openwebui.subprocess, "Popen", return_value=fake_process),
+            patch.object(start_openwebui, "_stop_workbench"),
+            patch("sys.stdout", output),
+        ]
+        for item in patches:
+            item.start()
+        try:
+            result = start_openwebui.main(["--check", "--no-browser", "--shell", "--openwebui"])
+        finally:
+            for item in reversed(patches):
+                item.stop()
+        self.assertEqual(result, 0)
+        self.assertEqual(json.loads(output.getvalue().splitlines()[0])["browser_target"], "openwebui")
 
     def test_missing_container_returns_actionable_message(self) -> None:
         error = io.StringIO()
@@ -161,6 +194,8 @@ class OpenWebUILauncherTests(unittest.TestCase):
         self.assertIn("wscript.exe", wrapper)
         self.assertIn("start_openwebui_windows.vbs", wrapper)
         self.assertIn("--windows-gui", vbs)
+        self.assertIn("--shell", wrapper)
+        self.assertIn("--shell", vbs)
         self.assertIn("MessageBox", (PLATFORM / "start_openwebui.py").read_text(encoding="utf-8"))
 
     def test_hidden_gui_mode_reuses_a_healthy_existing_workbench(self) -> None:
@@ -173,6 +208,8 @@ class OpenWebUILauncherTests(unittest.TestCase):
             start_openwebui, "_free_port", return_value=False
         ), patch.object(start_openwebui, "_health", return_value=True), patch.object(
             start_openwebui, "_wait_openwebui", return_value=True
+        ), patch.object(start_openwebui, "_shell_frontend_ready", return_value=True), patch.object(
+            start_openwebui, "_find_free_port"
         ), patch.object(start_openwebui.subprocess, "Popen") as popen, patch(
             "sys.stdout", output
         ), patch.object(start_openwebui.os, "name", "nt"):
