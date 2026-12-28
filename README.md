@@ -6,6 +6,14 @@
 
 日常使用只需要一个标准入口。双击对应系统的「启动工作台」脚本，脚本会启动前后端、保持窗口运行，并在终端显示浏览器地址。然后在 Windows 或 macOS 的 Chrome 地址栏输入该地址即可进入同一套工作台页面。
 
+如果只想先观察界面和操作流程，可以运行静态 Demo。它只使用模拟数据，不启动真实后端，不访问模型、网页或本机数据库：
+
+```powershell
+python platform/demo.py
+```
+
+然后打开终端显示的 `http://127.0.0.1:5174/demo.html`。macOS 使用 `python3 platform/demo.py`。关闭时按 `Ctrl+C`。
+
 - Windows 双击 `platform/start_windows.cmd`，默认资料目录为 `%LOCALAPPDATA%\LawWorkbench\data`
 - macOS 双击 `platform/start_macos.command`，默认资料目录为 `~/Library/Application Support/LawWorkbench/data`
 - 两个入口都默认不自动打开浏览器，终端会显示 `http://127.0.0.1:5173/`。使用自定义后端端口时，显示的地址会带上 `backend` 参数
