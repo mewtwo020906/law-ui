@@ -672,6 +672,7 @@ class BrowserFeatureEndToEndTests(unittest.TestCase):
             "research-material.txt",
             "标题：行政处理研究材料\n来源：本地测试材料\n正文：现场记录证明行政处理事实依据。\n\n书面证据支持行政处理法律适用。\n\n比例原则要求行政处理保持必要限度。",
         )
+        self.page.locator("details.advanced-tools summary").first.click()
         self.page.locator("#lawName").fill("公司法")
         self.page.locator("#lawArticle").fill("第二十八条")
         self.page.locator("#lawDate").fill("2024-06-28")
