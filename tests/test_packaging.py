@@ -53,6 +53,7 @@ class PortableBundleTests(unittest.TestCase):
                     names = archive.namelist()
                     self.assertIn("package-manifest.json", names)
                     self.assertIn("platform/launch.py", names)
+                    self.assertIn("platform/import_law_ai.py", names)
                     self.assertIn("integrations/legal-skills-chinese/skills/deductive-reasoning/SKILL.md", names)
                     self.assertIn(package_builder.STARTERS[target], names)
                     self.assertNotIn(

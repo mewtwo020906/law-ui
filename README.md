@@ -121,6 +121,17 @@ python backend/cli.py --query "公司法" --case-id case_xxx
 
 技能原文和上游说明保存在 `integrations/legal-skills-chinese/`，适配 API 为 `GET /api/legal-skills` 和 `GET /api/legal-skills/{skill_id}`。技能库遵循上游的中国大陆法域、`[待检索]`/`[待查]` 标记和专业人员复核要求。上游贡献指南声明整体列表和文档采用 CC BY-NC-ND 4.0，使用或再分发前请核对最新许可，不要把 MCP token 或 API key 提交到仓库。
 
+## 组合 billvsme/law_ai 的法律手册
+
+`billvsme/law_ai` 的 `Law-Book` 可以作为用户本地资料导入当前 SQLite 检索体系。工作台不引入它的 Gradio、Chroma、LangChain 旧依赖或第二个启动入口，也不会把上游法律手册复制进本仓库。取得上游仓库后执行一次性导入：
+
+```powershell
+python platform/import_law_ai.py --source-dir ..\law_ai --dry-run
+python platform/import_law_ai.py --source-dir ..\law_ai
+```
+
+导入器保留法律手册的类别、文件名日期和来源标记，重复文件会跳过，版本变化会形成新版本。完整说明见 [law_ai 组合方式](docs/law-ai-integration.md)。
+
 ## 测试
 
 在项目目录运行：

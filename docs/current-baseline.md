@@ -31,6 +31,8 @@
 
 法律技能库来自 `THUYRan/Legal-Skills-Chinese` 的 38 个未修改中文 `SKILL.md` 文件。工作台以只读目录索引它们，只有用户确认外发后才会把选中技能作为模型方法论上下文发送。上游许可和归属说明保存在 `integrations/legal-skills-chinese/`。
 
+`billvsme/law_ai` 采用可选本地资料源方式组合。`platform/import_law_ai.py` 只读取用户本地 `Law-Book`，把法律手册导入现有 SQLite 段落检索和引用回查流程，不引入 Gradio、Chroma、LangChain 旧依赖或第二个启动入口。上游法律手册不会随本仓库分发。
+
 ## 3. 当前架构
 
 ```text
