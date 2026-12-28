@@ -89,7 +89,7 @@ def _docker_available() -> tuple[bool, str]:
         raw = detail[-1] if detail else "Docker 引擎未运行。"
         lowered = raw.lower()
         if "permission denied" in lowered or "docker_engine" in lowered or "access is denied" in lowered:
-            return False, "当前 Windows 账户无法访问 Docker Engine。请启动 Docker Desktop，并确认账户属于 docker-users 组后重新登录 Windows。"
+            return False, "当前运行启动器的 Windows 账户无法访问 Docker Engine。请使用启动 Docker Desktop 的同一桌面账户双击启动器。若此版本启用 docker-users 组，再确认该账户已加入并重新登录 Windows。"
         if "cannot connect" in lowered or "is the docker daemon running" in lowered:
             return False, "Docker Desktop 尚未启动。请先启动 Docker Desktop，等待其状态变为 Running 后再次双击启动器。"
         return False, raw

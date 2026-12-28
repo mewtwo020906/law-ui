@@ -33,7 +33,7 @@ python platform/launch.py --check --no-browser
 
 日常使用时，首次完成一次容器和 Pipe 配置后，Windows 直接双击 `platform/start_openwebui_windows.cmd`，macOS 直接双击 `platform/LawWorkbench.app`。入口使用后台进程启动，不会留下终端窗口。它会复用名为 `law-workbench-openwebui` 的容器，启动工作台并打开无 Open WebUI 字样的自有前端壳。需要检查原生容器页面时，可在命令行增加 `--openwebui`。普通工作台仍可直接双击 `platform/start_windows.cmd`。macOS 的 `.command` 入口保留给命令行验收和故障排查。
 
-Windows 双击启动失败时会显示弹窗，诊断日志位于 `%LOCALAPPDATA%\LawWorkbench\logs\openwebui-launcher.log`。如果提示账户无法访问 Docker Engine，需要启动 Docker Desktop，并把当前 Windows 账户加入 `docker-users` 组后重新登录一次。此项是 Docker Desktop 的系统权限要求，完成后日常仍然只需双击启动器。
+Windows 双击启动失败时会显示弹窗，诊断日志位于 `%LOCALAPPDATA%\LawWorkbench\logs\openwebui-launcher.log`。如果提示账户无法访问 Docker Engine，请使用启动 Docker Desktop 的同一桌面账户双击启动器。若当前 Docker Desktop 版本启用 `docker-users` 组，再确认该账户已加入并重新登录一次。完成后日常仍然只需双击启动器。
 
 macOS Finder 用户也可以双击 `platform/LawWorkbench.app`，不需要打开终端。命令行验收使用 `platform/start_openwebui.command --check --no-browser`，它会检查 Docker、Open WebUI 和工作台健康状态后退出，并保持 Open WebUI 容器不变。
 

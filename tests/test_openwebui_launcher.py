@@ -173,7 +173,7 @@ class OpenWebUILauncherTests(unittest.TestCase):
         ):
             available, detail = start_openwebui._docker_available()
         self.assertFalse(available)
-        self.assertIn("docker-users", detail)
+        self.assertIn("同一桌面账户", detail)
 
     def test_hidden_windows_failure_writes_log_and_shows_dialog(self) -> None:
         with patch.object(start_openwebui, "_append_launcher_log") as log, patch.object(
