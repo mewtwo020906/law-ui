@@ -35,6 +35,17 @@ class OpenWebUILauncherTests(unittest.TestCase):
             self.assertTrue(start_openwebui._container_exists("law-workbench-openwebui"))
         self.assertEqual(run.call_args.args[0][-1], "{{.Names}}")
 
+    def test_default_name_reuses_legacy_workbench_container(self) -> None:
+        with patch.object(
+            start_openwebui,
+            "_container_exists",
+            side_effect=lambda name: name == "workbench-openwebui",
+        ):
+            self.assertEqual(
+                start_openwebui._resolve_container_name("law-workbench-openwebui"),
+                "workbench-openwebui",
+            )
+
     def test_container_state_lookup_uses_valid_docker_template(self) -> None:
         completed = subprocess.CompletedProcess([], 0, stdout="true\n", stderr="")
         with patch.object(start_openwebui, "_run", return_value=completed) as run:

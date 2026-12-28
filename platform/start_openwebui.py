@@ -45,6 +45,16 @@ def _container_exists(name: str) -> bool:
     return result.returncode == 0 and name in result.stdout.split()
 
 
+def _resolve_container_name(requested: str) -> str | None:
+    if _container_exists(requested):
+        return requested
+    if requested == "law-workbench-openwebui":
+        for candidate in ("workbench-openwebui", "open-webui"):
+            if _container_exists(candidate):
+                return candidate
+    return None
+
+
 def _container_running(name: str) -> bool:
     result = _run(["docker", "inspect", "--format", "{{.State.Running}}", name])
     return result.returncode == 0 and result.stdout.strip().lower() == "true"
@@ -137,23 +147,26 @@ def main(argv: list[str] | None = None) -> int:
         print(f"无法启动 Open WebUI：{detail}", file=sys.stderr)
         print("请先启动 Docker Desktop，然后再次双击此启动器。", file=sys.stderr)
         return 2
-    if not _container_exists(args.container_name):
+    container_name = _resolve_container_name(args.container_name)
+    if not container_name:
         print(f"未找到 Open WebUI 容器 {args.container_name}。", file=sys.stderr)
         print("首次配置请参考 integrations/README.md。完成一次 Pipe 配置后，日常只需再次双击此启动器。", file=sys.stderr)
         return 3
+    if container_name != args.container_name:
+        print(f"自动复用已有 Open WebUI 容器 {container_name}。", file=sys.stderr)
 
     if not _free_port(args.backend_port) or not _free_port(args.frontend_port):
         print("工作台端口已被占用。请先关闭已有工作台，或使用命令行指定其他端口。", file=sys.stderr)
         return 5
 
-    if not _container_running(args.container_name):
-        started = _run(["docker", "start", args.container_name])
+    if not _container_running(container_name):
+        started = _run(["docker", "start", container_name])
         if started.returncode != 0:
             print(f"Open WebUI 容器启动失败：{(started.stderr or started.stdout).strip()}", file=sys.stderr)
             return 4
 
     environment = os.environ.copy()
-    token = _container_token(args.container_name)
+    token = _container_token(container_name)
     if token:
         environment["WORKBENCH_OPENWEBUI_TOKEN"] = token
     command = [
@@ -172,7 +185,7 @@ def main(argv: list[str] | None = None) -> int:
         if not _health(args.backend_port):
             print("工作台健康检查超时。", file=sys.stderr)
             return 6
-        openwebui_port = _container_port(args.container_name, args.openwebui_port)
+        openwebui_port = _container_port(container_name, args.openwebui_port)
         url = f"http://127.0.0.1:{openwebui_port}"
         print(json.dumps({"workbench": f"http://127.0.0.1:{args.frontend_port}", "openwebui": url}, ensure_ascii=False), flush=True)
         if not args.no_browser:

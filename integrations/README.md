@@ -50,7 +50,7 @@ Pipe 更新后必须在 Open WebUI 的 Functions 页面重新保存。Open WebUI
 - Windows 双击 `platform/start_openwebui_windows.cmd`
 - macOS 双击 `platform/start_openwebui.command`
 
-这两个入口会检查 Docker 引擎，启动或复用 `law-workbench-openwebui` 容器，从容器环境读取工作台令牌，启动本地工作台，然后打开 Open WebUI。脚本不会删除容器、数据卷或资料。容器使用其他名称时，可以在命令行增加 `--container-name <名称>`。
+这两个入口会检查 Docker 引擎，启动或复用 `law-workbench-openwebui` 容器，从容器环境读取工作台令牌，启动本地工作台，然后打开 Open WebUI。脚本也会自动识别旧名称 `workbench-openwebui` 和 `open-webui`。脚本不会删除容器、数据卷或资料。容器使用其他名称时，可以在命令行增加 `--container-name <名称>`。
 
 ## 本机启动
 
