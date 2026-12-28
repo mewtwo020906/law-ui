@@ -31,6 +31,7 @@ Pipe 需要 Open WebUI Functions 可安装 `httpx` 和 `pydantic`。脚本顶部
    ```powershell
    docker run --name law-workbench-openwebui `
      -p 3000:8080 `
+     -e WEBUI_NAME="法律研究工作台" `
      -e WORKBENCH_OPENWEBUI_TOKEN="$env:WORKBENCH_OPENWEBUI_TOKEN" `
      -e WORKBENCH_BRIDGE_ROOT="http://host.docker.internal:8765" `
      -v open-webui:/app/backend/data `

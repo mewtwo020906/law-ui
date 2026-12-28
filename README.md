@@ -127,7 +127,7 @@ Open WebUI 的 OpenAI 连接可以把 API 地址设置为 `http://127.0.0.1:8765
 
 外发必须同时提交 `external_allowed=true`、`external_confirmed=true` 和来自预览结果的 `external_material_ids`。适配层会再次按当前案件检索并校验材料顺序，未确认、跨案件材料、无可靠命中或材料发生变化都会拒绝请求。
 
-真实 Open WebUI 页面联调使用 [integrations/openwebui_law_workbench_pipe.py](integrations/openwebui_law_workbench_pipe.py)，导入和 Docker 地址说明见 [integrations/README.md](integrations/README.md)。
+真实 Open WebUI 页面联调使用 [integrations/openwebui_law_workbench_pipe.py](integrations/openwebui_law_workbench_pipe.py)，导入和 Docker 地址说明见 [integrations/README.md](integrations/README.md)。Open WebUI 容器的主显示名称配置为“法律研究工作台”。当前上游版本会在名称后保留 `(Open WebUI)` 归属标识，项目不修改或遮挡该受许可保护的标识。
 
 ## 本地命令行检索
 
