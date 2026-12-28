@@ -10,6 +10,71 @@ let researchPlanMaterials = [];
 let currentProviderId = '';
 let providerCatalog = [];
 let legalSkillCatalog = [];
+let demoMode = false;
+let formalInitialized = false;
+// 通过 ?demo=1 直接进入演示模式，也可以在页面内切换。
+const initialDemoMode = query.get('demo') === '1' || query.get('mode') === 'demo';
+
+function updateDemoModeUrl(enabled) {
+  const url = new URL(window.location.href);
+  if (enabled) url.searchParams.set('demo', '1');
+  else url.searchParams.delete('demo');
+  window.history.replaceState({}, '', url);
+}
+
+async function loadDemoWorkspace() {
+  const root = $('#demoWorkspace');
+  if (!root.dataset.loaded) {
+    const response = await fetch('demo.html', {cache: 'no-store'});
+    if (!response.ok) throw new Error(`Demo 页面加载失败：HTTP ${response.status}`);
+    const html = new DOMParser().parseFromString(await response.text(), 'text/html');
+    const demoMain = html.querySelector('main.demo-shell');
+    if (!demoMain) throw new Error('Demo 页面缺少主界面');
+    root.innerHTML = demoMain.innerHTML;
+    root.dataset.loaded = '1';
+  }
+  if (typeof window.initDemoMode !== 'function' || !window.initDemoMode()) {
+    throw new Error('Demo 交互脚本未加载');
+  }
+}
+
+async function setDemoMode(enabled) {
+  if (enabled) {
+    try {
+      await loadDemoWorkspace();
+    } catch (error) {
+      alert(error.message);
+      return;
+    }
+  }
+  demoMode = enabled;
+  $('#formalWorkspace').hidden = enabled;
+  $('#demoModeBar').hidden = !enabled;
+  $('#demoWorkspace').hidden = !enabled;
+  $('#demoModeToggle').setAttribute('aria-pressed', String(enabled));
+  $('#demoModeToggle').textContent = enabled ? '演示模式已开启' : '进入演示模式';
+  updateDemoModeUrl(enabled);
+  if (!enabled) await initFormalMode();
+}
+
+async function initFormalMode() {
+  if (formalInitialized) return;
+  formalInitialized = true;
+  try {
+    await checkHealth();
+    await loadProviders();
+    await loadCases();
+    await loadDocuments();
+    await loadCaseRecords();
+    await loadHistory();
+    await loadAudit();
+    await loadCards();
+    await loadLegalSkills();
+    await loadLawCodeManifest();
+  } catch (error) {
+    setStatus('初始化失败', 'error', error.message);
+  }
+}
 
 async function api(path, options = {}) {
   const response = await fetch(backend + path, { cache: 'no-store', ...options });
@@ -323,6 +388,8 @@ function renderImportResults(items) {
 function importSummary(counts) {
   return `导入 ${counts.imported || 0} 篇，新增版本 ${counts.versioned || 0} 篇，重复 ${counts.duplicate || 0} 篇，待补 ${counts.pending || 0} 篇，失败 ${counts.failed || 0} 篇。`;
 }
+$('#demoModeToggle').addEventListener('click', () => setDemoMode(true));
+$('#exitDemoMode').addEventListener('click', () => setDemoMode(false));
 $('#refresh').addEventListener('click', checkHealth);
 $('#files').addEventListener('change', updateImportSelection);
 $('#folderFiles').addEventListener('change', updateImportSelection);
@@ -572,5 +639,9 @@ $('#cardForm').addEventListener('submit', async (event) => {
   } catch (error) { alert(error.message); }
 });
 (async function init() {
-  try { await checkHealth(); await loadProviders(); await loadCases(); await loadDocuments(); await loadCaseRecords(); await loadHistory(); await loadAudit(); await loadCards(); await loadLegalSkills(); await loadLawCodeManifest(); } catch (error) { setStatus('初始化失败', 'error', error.message); }
+  if (initialDemoMode) {
+    await setDemoMode(true);
+    return;
+  }
+  await initFormalMode();
 })();

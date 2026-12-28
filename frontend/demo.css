@@ -1,4 +1,9 @@
 .demo-shell { max-width: 1180px; }
+.demo-mode-bar { align-items: center; background: #eef8f2; border-color: #cfe9d8; display: flex; gap: 16px; justify-content: space-between; margin-bottom: 18px; }
+.demo-mode-bar > div { display: grid; gap: 4px; }
+.demo-mode-bar strong { color: #176b59; }
+.demo-mode-bar span { color: #5f766e; font-size: 13px; }
+.demo-workspace { min-width: 0; }
 .demo-topbar { align-items: flex-start; }
 .demo-badge { background: #e7f4ef; border: 1px solid #b8dfd0; border-radius: 14px; color: #176b59; font-size: 14px; font-weight: 700; line-height: 1.45; padding: 11px 15px; text-align: center; }
 .demo-badge small { color: #5f766e; font-size: 12px; font-weight: 400; }
@@ -25,6 +30,7 @@
 .demo-citation p { margin: 6px 0 0; }
 .demo-confirmed { background: #eef8f2; border-color: #cfe9d8; color: #176b59; }
 @media (max-width: 760px) {
+  .demo-mode-bar { align-items: stretch; flex-direction: column; }
   .demo-topbar, .demo-notice { align-items: stretch; flex-direction: column; }
   .demo-case-grid { grid-template-columns: 1fr; }
 }

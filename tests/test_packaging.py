@@ -56,6 +56,8 @@ class PortableBundleTests(unittest.TestCase):
                     self.assertIn("platform/import_law_ai.py", names)
                     self.assertIn("platform/demo.py", names)
                     self.assertIn("frontend/demo.html", names)
+                    self.assertIn("frontend/demo.css", names)
+                    self.assertIn("frontend/demo.js", names)
                     self.assertIn("integrations/legal-skills-chinese/skills/deductive-reasoning/SKILL.md", names)
                     self.assertIn(package_builder.STARTERS[target], names)
                     self.assertNotIn(

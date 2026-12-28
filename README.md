@@ -14,6 +14,8 @@ python platform/demo.py
 
 然后打开终端显示的 `http://127.0.0.1:5174/demo.html`。macOS 使用 `python3 platform/demo.py`。关闭时按 `Ctrl+C`。
 
+正式前端也支持演示模式。启动标准工作台后，打开 `http://127.0.0.1:5173/?demo=1`，或在页面右上角点击「进入演示模式」。演示模式可以通过顶部按钮返回正式前端。
+
 - Windows 双击 `platform/start_windows.cmd`，默认资料目录为 `%LOCALAPPDATA%\LawWorkbench\data`
 - macOS 双击 `platform/start_macos.command`，默认资料目录为 `~/Library/Application Support/LawWorkbench/data`
 - 两个入口都默认不自动打开浏览器，终端会显示 `http://127.0.0.1:5173/`。使用自定义后端端口时，显示的地址会带上 `backend` 参数

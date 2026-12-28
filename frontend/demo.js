@@ -1,3 +1,4 @@
+(function () {
 const documents = [
   { title: '劳动合同（2023-03-01）', category: '合同文件', source: '用户导入', version: 'v1', text: '约定岗位、绩效目标和解除条件。' },
   { title: '解除通知（2024-06-28）', category: '通知文件', source: '用户导入', version: 'v1', text: '载明解除理由、送达时间和补偿安排。' },
@@ -84,6 +85,9 @@ function renderResearchResult() {
   renderAudit();
   setStep(3);
 }
+function initDemoMode() {
+  if (document.documentElement.dataset.demoInitialized === '1') return true;
+  if (!$('#demoCase')) return false;
 $('#demoCase').addEventListener('change', () => { $('#caseState').textContent = '已选择，等待研究'; $('#demoResearchResult').hidden = true; });
 $('#demoImport').addEventListener('click', () => { importedExtra = true; renderDocuments(); $('#demoImportResult').hidden = false; $('#demoImportResult').textContent = '模拟导入成功：新增 1 份资料。'; setStep(2); });
 $('#demoSearchForm').addEventListener('submit', (event) => { event.preventDefault(); const query = $('#demoSearchInput').value.trim(); const items = searchHits.filter((hit) => `${hit.title}${hit.text}`.includes(query) || !query); renderSearch(items); setStep(2); });
@@ -99,4 +103,10 @@ $('#demoResearch').addEventListener('click', () => {
 });
 $('#demoConfirmed').addEventListener('change', () => { $('#demoExternalNotice').classList.toggle('demo-confirmed', $('#demoConfirmed').checked); });
 $('#resetDemo').addEventListener('click', () => window.location.reload());
-renderDocuments(); renderSearch(); renderSkills(); setStep(1);
+  renderDocuments(); renderSearch(); renderSkills(); setStep(1);
+  document.documentElement.dataset.demoInitialized = '1';
+  return true;
+}
+window.initDemoMode = initDemoMode;
+if ($('#demoCase')) initDemoMode();
+})();

@@ -5,16 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>法律研究工作台</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="demo.css">
 </head>
 <body>
   <main class="shell">
+    <div id="formalWorkspace">
     <header class="topbar">
       <div class="brand-lockup">
         <p class="eyebrow">LOCAL LEGAL RESEARCH WORKBENCH</p>
         <h1>法律研究工作台</h1>
         <p class="lead">把资料、研究和引用放在同一个案件空间里。先选案件，再导入原文，最后开始研究。</p>
       </div>
-      <div class="status card compact"><span id="statusDot" class="dot"></span><span id="status">连接中…</span><button id="refresh" class="ghost" type="button">刷新状态</button><small id="statusDetail"></small></div>
+      <div class="status card compact"><span id="statusDot" class="dot"></span><span id="status">连接中…</span><button id="refresh" class="ghost" type="button">刷新状态</button><button id="demoModeToggle" class="secondary" type="button" aria-pressed="false">进入演示模式</button><small id="statusDetail"></small></div>
     </header>
 
     <section class="toolbar card case-bar">
@@ -119,7 +121,14 @@
     <details class="card settings"><summary>模型设置</summary><p class="muted">密钥只保存在当前进程内，不写入项目文件、日志或导出文档。供应商名称、协议、地址和模型名会保存到本机配置。</p><div class="provider-switch"><label>已保存供应商 <select id="providerSelect"><option value="">新建供应商配置</option></select></label><button id="switchProvider" type="button" class="secondary">切换当前供应商</button></div><form id="providerForm" class="provider-form"><input id="providerName" placeholder="服务名称"><label>协议 <select id="providerProtocol"><option value="openai_compatible">OpenAI 兼容</option></select></label><input id="providerUrl" placeholder="OpenAI 兼容 API 根地址，例如 https://…/v1"><input id="providerModel" placeholder="模型名"><input id="providerKey" type="password" autocomplete="off" placeholder="API 密钥"><div class="provider-actions"><button type="submit">保存并测试</button><button id="clearProviderKey" type="button" class="ghost">清除密钥引用</button><span id="providerResult" class="muted" aria-live="polite"></span></div></form></details>
     </details>
     <footer>本工作台只生成供用户或律师复核的研究草稿，不自动作出法律决定或对外发送文件。</footer>
+    </div>
+    <div id="demoModeBar" class="demo-mode-bar card" hidden>
+      <div><strong>演示模式</strong><span>当前使用模拟资料和模拟研究结果，不连接后端或外部服务。</span></div>
+      <button id="exitDemoMode" class="secondary" type="button">返回正式前端</button>
+    </div>
+    <section id="demoWorkspace" class="demo-workspace" hidden aria-label="演示模式"></section>
   </main>
+  <script src="demo.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
