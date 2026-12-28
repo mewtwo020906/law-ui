@@ -55,6 +55,12 @@ class DemoTests(unittest.TestCase):
         self.assertIn("/api/provider/test", app)
         self.assertIn("/api/providers/switch", app)
         self.assertIn("/api/provider/clear-key", app)
+        self.assertIn("高价值技能", app)
+        self.assertIn("legal-element-extraction", app)
+        self.assertIn("strategic-risk-prioritization", app)
+        self.assertIn("/api/legal-skills", app)
+        self.assertIn("skill_ids", app)
+        self.assertIn("验收要点", app)
 
     def test_demo_server_check_passes(self) -> None:
         result = subprocess.run(
