@@ -24,17 +24,30 @@ class DemoTests(unittest.TestCase):
         self.assertNotIn("/api/", script)
 
     def test_formal_frontend_exposes_switchable_demo_mode(self) -> None:
-        html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
+        html = (ROOT / "frontend" / "classic.html").read_text(encoding="utf-8")
+        router = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
         app = (ROOT / "frontend" / "app.js").read_text(encoding="utf-8")
         demo_script = (ROOT / "frontend" / "demo.js").read_text(encoding="utf-8")
         self.assertIn('id="demoModeToggle"', html)
         self.assertIn('href="demo.css"', html)
         self.assertIn('src="demo.js"', html)
+        self.assertIn("vant/index.html", router)
         self.assertIn("query.get('demo')", app)
         self.assertIn("set('demo', '1')", app)
         self.assertIn("demoModeToggle", app)
         self.assertNotIn("fetch(", demo_script)
         self.assertNotIn("/api/", demo_script)
+
+    def test_vant_bundle_is_local_and_has_demo_mode(self) -> None:
+        package = (ROOT / "frontend-vant" / "package.json").read_text(encoding="utf-8-sig")
+        app = (ROOT / "frontend-vant" / "src" / "App.vue").read_text(encoding="utf-8-sig")
+        bundle = ROOT / "frontend" / "vant"
+        self.assertIn('"vant"', package)
+        self.assertIn("<van-nav-bar", app)
+        self.assertIn("query.get('demo')", app)
+        self.assertTrue((bundle / "index.html").is_file())
+        self.assertTrue(list((bundle / "assets").glob("*.js")))
+        self.assertTrue(list((bundle / "assets").glob("*.css")))
 
     def test_demo_server_check_passes(self) -> None:
         result = subprocess.run(

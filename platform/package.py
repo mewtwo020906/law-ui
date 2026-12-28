@@ -23,9 +23,9 @@ STARTERS = {
     "windows": "platform/start_windows.cmd",
     "macos": "platform/start_macos.command",
 }
-INCLUDED_ROOTS = ("backend", "frontend", "platform", "integrations", "README.md")
+INCLUDED_ROOTS = ("backend", "frontend", "frontend-vant", "platform", "integrations", "docs", "README.md")
 EXCLUDED_PARTS = {
-    ".git", ".venv", "__pycache__", ".pytest_cache", "data", "work", "dist",
+    ".git", ".venv", "__pycache__", ".pytest_cache", "data", "work", "dist", "node_modules",
 }
 EXCLUDED_NAMES = {".env", ".env.local", ".env.production", ".env.development"}
 EXCLUDED_SUFFIXES = {".sqlite", ".sqlite3", ".db", ".pem", ".key"}

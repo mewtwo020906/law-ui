@@ -9,3 +9,4 @@ work/
 .env
 .env.*
 .DS_Store
+frontend-vant/node_modules/

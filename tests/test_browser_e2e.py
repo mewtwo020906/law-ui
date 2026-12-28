@@ -171,7 +171,7 @@ class BrowserFeatureEndToEndTests(unittest.TestCase):
             self.temp.cleanup()
             self.skipTest(f"local Chrome could not be launched: {error}")
         self.page = self.browser.new_page(viewport={"width": 1440, "height": 2200})
-        url = f"http://127.0.0.1:{self.static.server_port}/index.html?backend={quote(self.backend_url, safe='')}"
+        url = f"http://127.0.0.1:{self.static.server_port}/classic.html?backend={quote(self.backend_url, safe='')}"
         self.page.goto(url, wait_until="networkidle")
         expect(self.page.locator("#status")).to_have_text("后端已连接", timeout=8_000)
 
@@ -943,7 +943,7 @@ class BrowserFeatureEndToEndTests(unittest.TestCase):
         restore_page = self.browser.new_page(viewport={"width": 1440, "height": 2200})
         try:
             target_backend = f"http://127.0.0.1:{restore_backend.server_port}"
-            restore_url = f"http://127.0.0.1:{self.static.server_port}/index.html?backend={quote(target_backend, safe='')}"
+            restore_url = f"http://127.0.0.1:{self.static.server_port}/classic.html?backend={quote(target_backend, safe='')}"
             restore_page.goto(restore_url, wait_until="networkidle")
             expect(restore_page.locator("#status")).to_have_text("后端已连接", timeout=8_000)
             restore_page.evaluate(
@@ -1284,7 +1284,7 @@ class BrowserFeatureEndToEndTests(unittest.TestCase):
         persisted_thread.start()
         persisted_page = self.browser.new_page(viewport={"width": 1440, "height": 2200})
         try:
-            persisted_url = f"http://127.0.0.1:{self.static.server_port}/index.html?backend={quote(f'http://127.0.0.1:{persisted_backend.server_port}', safe='')}"
+            persisted_url = f"http://127.0.0.1:{self.static.server_port}/classic.html?backend={quote(f'http://127.0.0.1:{persisted_backend.server_port}', safe='')}"
             persisted_page.goto(persisted_url, wait_until="networkidle")
             expect(persisted_page.locator("#status")).to_have_text("后端已连接", timeout=8_000)
             persisted_page.locator("details.settings summary").click()
@@ -1367,7 +1367,7 @@ class BrowserFeatureEndToEndTests(unittest.TestCase):
         persisted_thread.start()
         persisted_page = self.browser.new_page(viewport={"width": 1440, "height": 2200})
         try:
-            persisted_url = f"http://127.0.0.1:{self.static.server_port}/index.html?backend={quote(f'http://127.0.0.1:{persisted_backend.server_port}', safe='')}"
+            persisted_url = f"http://127.0.0.1:{self.static.server_port}/classic.html?backend={quote(f'http://127.0.0.1:{persisted_backend.server_port}', safe='')}"
             persisted_page.goto(persisted_url, wait_until="networkidle")
             expect(persisted_page.locator("#status")).to_have_text("后端已连接", timeout=8_000)
             expect(persisted_page.locator("#statusDetail")).to_have_text("外部模型未配置", timeout=8_000)

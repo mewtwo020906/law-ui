@@ -213,7 +213,7 @@ class MacOSChromeNativeEndToEndTests(unittest.TestCase):
                     )
                     try:
                         page = browser.new_page(viewport={"width": 1280, "height": 1600})
-                        url = f"http://127.0.0.1:{frontend_port}/index.html?backend={quote(backend_url, safe='')}"
+                        url = f"http://127.0.0.1:{frontend_port}/classic.html?backend={quote(backend_url, safe='')}"
                         evidence["browser_url"] = url
                         page.goto(url, wait_until="networkidle")
                         expect(page.locator("#status")).to_have_text("\u540e\u7aef\u5df2\u8fde\u63a5", timeout=8_000)

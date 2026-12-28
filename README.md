@@ -4,7 +4,7 @@
 
 ## 启动
 
-日常使用只需要一个标准入口。双击对应系统的「启动工作台」脚本，脚本会启动前后端、保持窗口运行，并在终端显示浏览器地址。然后在 Windows 或 macOS 的 Chrome 地址栏输入该地址即可进入同一套工作台页面。
+日常使用只需要一个标准入口。双击对应系统的「启动工作台」脚本，脚本会启动前后端、保持窗口运行，并在终端显示浏览器地址。然后在 Windows 或 macOS 的 Chrome 地址栏输入该地址即可进入同一套 Vant Vue 工作台页面。
 
 如果只想先观察界面和操作流程，可以运行静态 Demo。它只使用模拟数据，不启动真实后端，不访问模型、网页或本机数据库：
 
@@ -14,7 +14,9 @@ python platform/demo.py
 
 然后打开终端显示的 `http://127.0.0.1:5174/demo.html`。macOS 使用 `python3 platform/demo.py`。关闭时按 `Ctrl+C`。
 
-正式前端也支持演示模式。启动标准工作台后，打开 `http://127.0.0.1:5173/?demo=1`，或在页面右上角点击「进入演示模式」。演示模式可以通过顶部按钮返回正式前端。
+正式前端也支持演示模式。启动标准工作台后，打开 `http://127.0.0.1:5173/?demo=1`，或在页面内打开「演示模式」。演示模式可以关闭开关返回正式流程。完整的旧版工具和高级功能仍保留在 `http://127.0.0.1:5173/classic.html?backend=...`。
+
+网页端使用 Vue 3 和 Vant 4 组件库，Vant 依赖已打包到项目内，启动时不需要从 CDN 下载。Vant Weapp 是微信小程序版本，当前浏览器工作台使用对应的 Vant Vue 版本。
 
 - Windows 双击 `platform/start_windows.cmd`，默认资料目录为 `%LOCALAPPDATA%\LawWorkbench\data`
 - macOS 双击 `platform/start_macos.command`，默认资料目录为 `~/Library/Application Support/LawWorkbench/data`
@@ -42,6 +44,8 @@ python platform/launch.py --check --no-browser
 启动器会从自身所在目录定位项目，因此可以在任意工作目录执行。需要把资料库、原件和导出文件放到指定位置时，可增加 `--data-dir <目录>`。如果使用脚本，也可以预先设置 `WORKBENCH_DATA_DIR`。显式 `--data-dir` 的优先级高于环境变量。启动器会分别运行后端和静态前端，使用标准入口时由用户手动输入终端显示的地址。
 
 macOS 目标机的启动、原生 Chrome、WPS/Word、模型和跨系统迁移验收步骤见 [macOS 目标机验收](docs/macos-acceptance.md)。
+
+完整的日常操作步骤见 [MVP 使用说明](docs/使用说明.md)。
 
 ## 跨平台源码包
 
