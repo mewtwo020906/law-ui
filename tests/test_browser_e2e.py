@@ -667,6 +667,13 @@ class BrowserFeatureEndToEndTests(unittest.TestCase):
         expect(self.page.locator("#importResult")).to_contain_text("失败 1 篇")
         expect(self.page.locator("#importItems .import-item.duplicate")).to_have_count(3)
 
+    def test_browser_legal_skills_panel_lists_bundled_catalog(self) -> None:
+        self.page.locator("details.advanced-tools summary").first.click()
+        expect(self.page.locator("#legalSkillsStatus")).to_contain_text("38 项技能", timeout=8_000)
+        expect(self.page.locator("[data-legal-skill]")).to_have_count(38)
+        self.page.locator('[data-legal-skill][value="deductive-reasoning"]').check()
+        expect(self.page.locator("#legalSkillsPreview")).to_contain_text("deductive-reasoning", timeout=8_000)
+
     def test_browser_research_flow_and_word_export(self) -> None:
         material = self._write_text_fixture(
             "research-material.txt",
