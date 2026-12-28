@@ -20,7 +20,7 @@ if str(INTEGRATIONS) not in sys.path:
     sys.path.insert(0, str(INTEGRATIONS))
 
 from server import ApiHandler, LocalServer  # noqa: E402
-from openwebui_law_workbench_pipe import Pipe, _source_markup  # noqa: E402
+from openwebui_law_workbench_pipe import Pipe, _source_markup, _source_markdown  # noqa: E402
 
 
 class OpenWebUIPipeTests(unittest.IsolatedAsyncioTestCase):
@@ -86,6 +86,15 @@ class OpenWebUIPipeTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('resource-type="collection"', markup)
         self.assertNotIn("<script>", markup)
         self.assertIn("&lt;unsafe&gt;", markup)
+
+    def test_source_markdown_keeps_citations_readable(self) -> None:
+        markdown = _source_markdown({"citations": [{
+            "passage_id": "passage-1", "title": "资料 <一>", "location": "第 1 段",
+            "text": "第一行\n第二行",
+        }]})
+        self.assertIn("资料 <一>（第 1 段）", markdown)
+        self.assertIn("  > 第一行\n  > 第二行", markdown)
+        self.assertNotIn("&lt;一&gt;", markdown)
 
 
 if __name__ == "__main__":

@@ -2,6 +2,45 @@
 
 `openwebui_law_workbench_pipe.py` 是可直接粘贴到 Open WebUI Functions 的 Pipe Function。它把案件选择、会话元数据、工作台研究接口和来源段落接到 `法律研究工作台` 模型。
 
+Pipe 需要 Open WebUI Functions 可安装 `httpx` 和 `pydantic`。脚本顶部的 `requirements` 声明会供支持自动安装依赖的 Open WebUI 版本读取。若目标版本不自动安装，请在其 Python 环境执行 `python -m pip install -r integrations/requirements.txt`，或直接安装这两个包。
+
+## 最短接入路径
+
+以下步骤适合先在一台 Windows 或 macOS 机器上完成单实例联调。工作台和 Open WebUI 可以在同一台主机运行，也可以让 Open WebUI 运行在 Docker 中。
+
+1. 先启动工作台后端，并在同一个启动环境注入共享令牌。
+
+   ```powershell
+   $env:WORKBENCH_OPENWEBUI_TOKEN = "在密钥管理器中生成的随机值"
+   python platform/launch.py --data-dir data/openwebui --no-browser
+   ```
+
+2. 在 Open WebUI 的 `Settings → Functions` 新建 Pipe，把本文件的完整内容粘贴进去并保存。
+
+3. 在 Pipe 的 Valves 中填写 `WORKBENCH_TOKEN`，值必须与工作台的 `WORKBENCH_OPENWEBUI_TOKEN` 完全一致。`WORKBENCH_BASE_URL` 按运行方式填写。
+
+   | Open WebUI 运行位置 | `WORKBENCH_BASE_URL` | `WORKBENCH_BRIDGE_ROOT` |
+   | --- | --- | --- |
+   | 与工作台同机直接运行 | `http://127.0.0.1:8765/openwebui` | `http://127.0.0.1:8765` |
+   | Docker 容器 | `http://host.docker.internal:8765/openwebui` | `http://host.docker.internal:8765` |
+
+4. Open WebUI 进程还需要能读取 `WORKBENCH_OPENWEBUI_TOKEN` 和 `WORKBENCH_BRIDGE_ROOT`。这是案件下拉调用 `list_cases` 时使用的环境。只填写 Pipe Valves 不足以让动态案件下拉完成鉴权。
+
+   Docker 启动参数示例：
+
+   ```powershell
+   docker run --name open-webui `
+     -p 3000:8080 `
+     -e WORKBENCH_OPENWEBUI_TOKEN="$env:WORKBENCH_OPENWEBUI_TOKEN" `
+     -e WORKBENCH_BRIDGE_ROOT="http://host.docker.internal:8765" `
+     -v open-webui:/app/backend/data `
+     ghcr.io/open-webui/open-webui:main
+   ```
+
+5. 选择 `法律研究工作台`，先在 `CASE_ID` 控件固定案件，再开始新会话。回答末尾会显示来源段落，案件 ID、引用和流式响应会由工作台后端校验。
+
+Pipe 更新后必须在 Open WebUI 的 Functions 页面重新保存。Open WebUI 会把函数源码持久化到自己的数据库，直接修改工作区文件不会自动更新已保存的函数。
+
 ## 本机启动
 
 ```powershell

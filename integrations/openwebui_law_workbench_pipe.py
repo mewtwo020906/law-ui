@@ -86,10 +86,15 @@ def _source_markdown(extension: dict) -> str:
     for index, citation in enumerate(citations, 1):
         if not isinstance(citation, dict):
             continue
-        title = html.escape(str(citation.get("title") or "工作台资料"))
-        location = html.escape(str(citation.get("location") or "位置待补"))
-        excerpt = html.escape(str(citation.get("text") or ""))
-        rows.append(f"- [{index}] {title}（{location}）\n  > {excerpt}")
+        # This block is Markdown text injected into the assistant response.
+        # HTML escaping here makes the visible citation show entities such as
+        # ``&lt;``. Keep the text readable and prefix every excerpt line so a
+        # multiline passage stays inside the block quote.
+        title = str(citation.get("title") or "工作台资料").replace("\n", " ")
+        location = str(citation.get("location") or "位置待补").replace("\n", " ")
+        excerpt = str(citation.get("text") or "").replace("\r\n", "\n").replace("\r", "\n")
+        excerpt = "\n".join(f"  > {line}" for line in excerpt.split("\n"))
+        rows.append(f"- [{index}] {title}（{location}）\n{excerpt}")
     return "来源\n\n" + "\n".join(rows) if rows else ""
 
 
