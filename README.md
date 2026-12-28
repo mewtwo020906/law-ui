@@ -7,6 +7,7 @@
 最简单的方式是双击对应脚本。脚本会从自身所在目录启动前后端并打开浏览器，运行资料默认保存到用户资料目录，不会写入源码包：
 
 - Windows 双击 `platform/start_windows.cmd`，默认目录为 `%LOCALAPPDATA%\LawWorkbench\data`
+- Windows Open WebUI 双击 `platform/start_openwebui_windows.cmd`，它会后台启动工作台并打开 Open WebUI，不需要先打开终端
 - macOS 双击 `platform/start_macos.command`，默认目录为 `~/Library/Application Support/LawWorkbench/data`
 - macOS 需要无终端启动 Open WebUI 时，双击 `platform/LawWorkbench.app`。它会在后台启动已配置的 Open WebUI 容器和工作台，并把启动日志写入 `~/Library/Logs/LawWorkbench/openwebui-launcher.log`
 
@@ -30,7 +31,9 @@ python platform/launch.py --check --no-browser
 
 启动器会从自身所在目录定位项目，因此可以在任意工作目录执行。需要把资料库、原件和导出文件放到指定位置时，可增加 `--data-dir <目录>`。如果使用脚本，也可以预先设置 `WORKBENCH_DATA_DIR`。显式 `--data-dir` 的优先级高于环境变量。启动器会分别运行后端和静态前端，并在浏览器打开工作台。
 
-日常使用 Open WebUI 时，首次完成一次容器和 Pipe 配置后，Windows 直接双击 `platform/start_openwebui_windows.cmd`，macOS 直接双击 `platform/LawWorkbench.app`。它会复用名为 `law-workbench-openwebui` 的容器，启动工作台并打开 Open WebUI 页面。普通工作台仍可直接双击 `platform/start_windows.cmd`。macOS 的 `.command` 入口保留给命令行验收和故障排查。
+日常使用 Open WebUI 时，首次完成一次容器和 Pipe 配置后，Windows 直接双击 `platform/start_openwebui_windows.cmd`，macOS 直接双击 `platform/LawWorkbench.app`。Windows 入口使用后台进程启动，不会留下终端窗口。它会复用名为 `law-workbench-openwebui` 的容器，启动工作台并打开 Open WebUI 页面。普通工作台仍可直接双击 `platform/start_windows.cmd`。macOS 的 `.command` 入口保留给命令行验收和故障排查。
+
+Windows 双击启动失败时会显示弹窗，诊断日志位于 `%LOCALAPPDATA%\LawWorkbench\logs\openwebui-launcher.log`。如果提示账户无法访问 Docker Engine，需要启动 Docker Desktop，并把当前 Windows 账户加入 `docker-users` 组后重新登录一次。此项是 Docker Desktop 的系统权限要求，完成后日常仍然只需双击启动器。
 
 macOS Finder 用户也可以双击 `platform/LawWorkbench.app`，不需要打开终端。命令行验收使用 `platform/start_openwebui.command --check --no-browser`，它会检查 Docker、Open WebUI 和工作台健康状态后退出，并保持 Open WebUI 容器不变。
 

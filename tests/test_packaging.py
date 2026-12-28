@@ -63,6 +63,10 @@ class PortableBundleTests(unittest.TestCase):
                         "platform/start_openwebui.command" if target == "windows" else "platform/start_openwebui_windows.cmd",
                         names,
                     )
+                    if target == "windows":
+                        self.assertIn("platform/start_openwebui_windows.vbs", names)
+                    else:
+                        self.assertNotIn("platform/start_openwebui_windows.vbs", names)
                     if target == "macos":
                         mode = (archive.getinfo("platform/start_macos.command").external_attr >> 16) & 0o777
                         self.assertEqual(mode, 0o755)

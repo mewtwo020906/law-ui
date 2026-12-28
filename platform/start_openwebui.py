@@ -8,6 +8,8 @@ It never removes containers, volumes, or user data.
 from __future__ import annotations
 
 import argparse
+import ctypes
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -29,14 +31,66 @@ def _run(command: list[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(command, cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8", errors="replace")
 
 
+def _windows_log_path() -> Path:
+    """Return the per-user log path used by the hidden Windows launcher."""
+    base = os.environ.get("LOCALAPPDATA", "").strip() or str(Path.home())
+    return Path(base) / "LawWorkbench" / "logs" / "openwebui-launcher.log"
+
+
+def _append_launcher_log(message: str) -> None:
+    """Append a diagnostic line without ever recording credentials or tokens."""
+    try:
+        path = _windows_log_path() if os.name == "nt" else Path.home() / ".law-workbench" / "logs" / "openwebui-launcher.log"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        timestamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        with path.open("a", encoding="utf-8") as stream:
+            stream.write(f"{timestamp} {message}\n")
+    except OSError:
+        # Diagnostics must never prevent the launcher from returning its real error.
+        pass
+
+
+def _emit(stream, message: str) -> None:
+    """Write to a stream when running with a console, and stay safe under pythonw."""
+    if stream is not None:
+        print(message, file=stream, flush=True)
+
+
+def _show_windows_error(message: str) -> None:
+    if os.name != "nt":
+        return
+    try:
+        ctypes.windll.user32.MessageBoxW(None, message, "法律研究工作台", 0x10)
+    except (AttributeError, OSError):
+        pass
+
+
+def _failure(code: int, message: str, *, gui: bool = False) -> int:
+    """Report a launcher failure in both interactive and hidden-start modes."""
+    _emit(sys.stderr, message)
+    _append_launcher_log(f"ERROR {code}: {message}")
+    if gui:
+        _show_windows_error(f"{message}\n\n日志文件：{_windows_log_path()}")
+    return code
+
+
 def _docker_available() -> tuple[bool, str]:
     docker = shutil.which("docker")
     if not docker:
         return False, "未找到 Docker。"
-    result = _run([docker, "info", "--format", "{{.ServerVersion}}"])
+    try:
+        result = _run([docker, "info", "--format", "{{.ServerVersion}}"])
+    except OSError as exc:
+        return False, f"无法启动 Docker CLI：{exc}"
     if result.returncode != 0:
         detail = (result.stderr or result.stdout).strip().splitlines()
-        return False, detail[-1] if detail else "Docker 引擎未运行。"
+        raw = detail[-1] if detail else "Docker 引擎未运行。"
+        lowered = raw.lower()
+        if "permission denied" in lowered or "docker_engine" in lowered or "access is denied" in lowered:
+            return False, "当前 Windows 账户无法访问 Docker Engine。请启动 Docker Desktop，并确认账户属于 docker-users 组后重新登录 Windows。"
+        if "cannot connect" in lowered or "is the docker daemon running" in lowered:
+            return False, "Docker Desktop 尚未启动。请先启动 Docker Desktop，等待其状态变为 Running 后再次双击启动器。"
+        return False, raw
     return True, result.stdout.strip()
 
 
@@ -120,8 +174,8 @@ def _wait_openwebui(port: int, timeout: float = 30) -> bool:
     return False
 
 
-def _stop_workbench(process: subprocess.Popen[str]) -> None:
-    if process.poll() is not None:
+def _stop_workbench(process: subprocess.Popen[str] | None) -> None:
+    if process is None or process.poll() is not None:
         return
     if os.name == "nt":
         subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True, text=True)
@@ -162,30 +216,39 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--data-dir", default=_default_data_dir())
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--check", action="store_true", help="启动并检查工作台与 Open WebUI，然后退出")
+    parser.add_argument("--windows-gui", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    gui = bool(args.windows_gui and os.name == "nt")
+    _append_launcher_log(f"START container={args.container_name} backend_port={args.backend_port} frontend_port={args.frontend_port}")
 
     available, detail = _docker_available()
     if not available:
-        print(f"无法启动 Open WebUI：{detail}", file=sys.stderr)
-        print("请先启动 Docker Desktop，然后再次双击此启动器。", file=sys.stderr)
-        return 2
+        return _failure(2, f"无法启动 Open WebUI：{detail}", gui=gui)
     container_name = _resolve_container_name(args.container_name)
     if not container_name:
-        print(f"未找到 Open WebUI 容器 {args.container_name}。", file=sys.stderr)
-        print("首次配置请参考 integrations/README.md。完成一次 Pipe 配置后，日常只需再次双击此启动器。", file=sys.stderr)
-        return 3
+        return _failure(
+            3,
+            f"未找到 Open WebUI 容器 {args.container_name}。\n首次配置请参考 integrations/README.md。完成一次 Pipe 配置后，日常只需再次双击此启动器。",
+            gui=gui,
+        )
     if container_name != args.container_name:
-        print(f"自动复用已有 Open WebUI 容器 {container_name}。", file=sys.stderr)
+        _emit(sys.stderr, f"自动复用已有 Open WebUI 容器 {container_name}。")
+        _append_launcher_log(f"REUSE container={container_name}")
 
+    process: subprocess.Popen[str] | None = None
+    backend_reused = False
     if not _free_port(args.backend_port) or not _free_port(args.frontend_port):
-        print("工作台端口已被占用。请先关闭已有工作台，或使用命令行指定其他端口。", file=sys.stderr)
-        return 5
+        if gui and _health(args.backend_port):
+            backend_reused = True
+            _append_launcher_log(f"REUSE existing workbench backend_port={args.backend_port}")
+        else:
+            return _failure(5, "工作台端口已被占用。请先关闭已有工作台，或使用命令行指定其他端口。", gui=gui)
 
     if not _container_running(container_name):
         started = _run(["docker", "start", container_name])
         if started.returncode != 0:
-            print(f"Open WebUI 容器启动失败：{(started.stderr or started.stdout).strip()}", file=sys.stderr)
-            return 4
+            detail = (started.stderr or started.stdout).strip() or "未知错误"
+            return _failure(4, f"Open WebUI 容器启动失败：{detail}", gui=gui)
 
     environment = os.environ.copy()
     token = _container_token(container_name)
@@ -196,36 +259,40 @@ def main(argv: list[str] | None = None) -> int:
         "--backend-port", str(args.backend_port), "--frontend-port", str(args.frontend_port),
         "--data-dir", str(Path(args.data_dir).expanduser()),
     ]
-    process = subprocess.Popen(command, cwd=str(ROOT), env=environment, text=True)
+    if not backend_reused:
+        try:
+            process = subprocess.Popen(command, cwd=str(ROOT), env=environment, text=True)
+        except OSError as exc:
+            return _failure(6, f"工作台进程无法启动：{exc}", gui=gui)
     try:
         deadline = time.monotonic() + 15
-        while time.monotonic() < deadline and not _health(args.backend_port):
-            if process.poll() is not None:
-                print(f"工作台启动失败，退出码 {process.returncode}。", file=sys.stderr)
-                return 6
+        while not backend_reused and time.monotonic() < deadline and not _health(args.backend_port):
+            if process is not None and process.poll() is not None:
+                return _failure(6, f"工作台启动失败，退出码 {process.returncode}。", gui=gui)
             time.sleep(.2)
         if not _health(args.backend_port):
-            print("工作台健康检查超时。", file=sys.stderr)
-            return 6
+            return _failure(6, "工作台健康检查超时。", gui=gui)
         openwebui_port = _container_port(container_name, args.openwebui_port)
         if not _wait_openwebui(openwebui_port):
-            print("Open WebUI 健康检查超时。请确认容器日志和端口映射。", file=sys.stderr)
-            return 7
+            return _failure(7, "Open WebUI 健康检查超时。请确认容器日志和端口映射。", gui=gui)
         url = f"http://127.0.0.1:{openwebui_port}"
-        print(json.dumps({
+        payload = {
             "backend": f"http://127.0.0.1:{args.backend_port}",
             "workbench": f"http://127.0.0.1:{args.frontend_port}",
             "openwebui": url,
             "openwebui_health": True,
             "container": container_name,
-        }, ensure_ascii=False), flush=True)
+            "workbench_reused": backend_reused,
+        }
+        _emit(sys.stdout, json.dumps(payload, ensure_ascii=False))
+        _append_launcher_log(f"READY container={container_name} openwebui={url} reused={backend_reused}")
         if args.check:
             return 0
         if not args.no_browser:
             webbrowser.open(url)
-        print("工作台和 Open WebUI 已启动。按 Ctrl+C 关闭工作台。Open WebUI 容器会保持运行。", flush=True)
+        _emit(sys.stdout, "工作台和 Open WebUI 已启动。按 Ctrl+C 关闭工作台。Open WebUI 容器会保持运行。")
         while True:
-            if process.poll() is not None:
+            if process is not None and process.poll() is not None:
                 return process.returncode or 0
             time.sleep(.5)
     except KeyboardInterrupt:

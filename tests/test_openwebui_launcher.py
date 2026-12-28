@@ -131,6 +131,56 @@ class OpenWebUILauncherTests(unittest.TestCase):
                 configured,
             )
 
+    def test_docker_permission_error_is_actionable(self) -> None:
+        completed = subprocess.CompletedProcess(
+            [], 1, stdout="", stderr="permission denied while trying to connect to the Docker API at npipe:////./pipe/docker_engine"
+        )
+        with patch.object(start_openwebui.shutil, "which", return_value="docker"), patch.object(
+            start_openwebui, "_run", return_value=completed
+        ):
+            available, detail = start_openwebui._docker_available()
+        self.assertFalse(available)
+        self.assertIn("docker-users", detail)
+
+    def test_hidden_windows_failure_writes_log_and_shows_dialog(self) -> None:
+        with patch.object(start_openwebui, "_append_launcher_log") as log, patch.object(
+            start_openwebui, "_show_windows_error"
+        ) as dialog, patch.object(start_openwebui, "_windows_log_path", return_value=Path("C:/logs/launcher.log")), redirect_stderr(
+            io.StringIO()
+        ):
+            result = start_openwebui._failure(2, "Docker Desktop 尚未启动。", gui=True)
+        self.assertEqual(result, 2)
+        log.assert_called_once()
+        dialog.assert_called_once()
+        self.assertIn("launcher.log", dialog.call_args.args[0])
+
+    def test_windows_double_click_wrapper_delegates_to_hidden_vbs(self) -> None:
+        wrapper = (PLATFORM / "start_openwebui_windows.cmd").read_text(encoding="utf-8")
+        vbs = (PLATFORM / "start_openwebui_windows.vbs").read_text(encoding="utf-8")
+        self.assertIn("start \"\" /b", wrapper)
+        self.assertIn("wscript.exe", wrapper)
+        self.assertIn("start_openwebui_windows.vbs", wrapper)
+        self.assertIn("--windows-gui", vbs)
+        self.assertIn("MessageBox", (PLATFORM / "start_openwebui.py").read_text(encoding="utf-8"))
+
+    def test_hidden_gui_mode_reuses_a_healthy_existing_workbench(self) -> None:
+        output = io.StringIO()
+        with patch.object(start_openwebui, "_docker_available", return_value=(True, "24.0")), patch.object(
+            start_openwebui, "_resolve_container_name", return_value="law-workbench-openwebui"
+        ), patch.object(start_openwebui, "_container_running", return_value=True), patch.object(
+            start_openwebui, "_container_token", return_value="test-token"
+        ), patch.object(start_openwebui, "_container_port", return_value=3000), patch.object(
+            start_openwebui, "_free_port", return_value=False
+        ), patch.object(start_openwebui, "_health", return_value=True), patch.object(
+            start_openwebui, "_wait_openwebui", return_value=True
+        ), patch.object(start_openwebui.subprocess, "Popen") as popen, patch(
+            "sys.stdout", output
+        ), patch.object(start_openwebui.os, "name", "nt"):
+            result = start_openwebui.main(["--windows-gui", "--check", "--no-browser"])
+        self.assertEqual(result, 0)
+        self.assertFalse(popen.called)
+        self.assertTrue(json.loads(output.getvalue().splitlines()[0])["workbench_reused"])
+
 
 if __name__ == "__main__":
     unittest.main()
