@@ -6,7 +6,7 @@
 
 当前开发基线是 `cross-platform-workbench`。本文件只描述这套项目的当前状态，`605工作台` 暂作历史实现、方法参考和旧版试装资料。
 
-Open WebUI 集成试验第一轮已纳入本基线。适配层只做 OpenAI 协议转换，案件隔离、引用回查、外发确认和 Word 导出仍由工作台后端负责。
+本基线只覆盖内置前端和本机 JSON API。案件隔离、引用回查、外发确认和 Word 导出均由工作台后端负责。
 
 当前版本未达到正式发布条件。现有自动化测试证明了大量本机功能，真实 macOS、真实供应商、WPS、脱敏案件和现场验收仍需补证。
 
@@ -17,17 +17,17 @@ Open WebUI 集成试验第一轮已纳入本基线。适配层只做 OpenAI 协�
 | 仓库 | `cross-platform-workbench` |
 | 分支 | `main` |
 | 提交 | 本轮最终提交 |
-| 提交说明 | `feat: close Open WebUI production access boundaries` |
-| 提交时间 | 2026-12-27 |
+| 提交说明 | `chore: simplify daily product` |
+| 提交时间 | 2026-12-28 |
 | 工作区状态 | 干净，跟踪 `origin/main` |
 | Python | 3.12.7 |
 | python-docx | 1.2.0 |
 | PyMuPDF | 1.27.2.3 |
 | 测试命令 | `python -m unittest discover -s tests -q` |
-| 最近测试结果 | 174 项，171 项通过，3 项跳过，耗时 130.264 秒 |
-| 浏览器证据 | Windows Chrome，Playwright，Open WebUI v0.14.3 Docker 实例，工作台本地 HTTP 服务 |
+| 最近测试结果 | 核心回归 92 项全部通过。macOS 原生测试需在目标机器执行 |
+| 浏览器证据 | Windows Chrome，Playwright，工作台本地 HTTP 服务 |
 
-最近一次测试的完整结果是 `OK (skipped=3)`。跳过项与 Windows 无法执行 macOS 原生 Chrome 和 macOS 目标部署流程，以及符号链接权限有关。
+当前记录的核心回归覆盖后端、内置前端 API、启动器、打包、迁移、模型协议、WPS OOXML 和存储。macOS 原生 Chrome、WPS 和真实供应商仍需在目标机器补充现场证据。
 
 ## 3. 当前架构
 
@@ -57,13 +57,11 @@ Open WebUI 集成试验第一轮已纳入本基线。适配层只做 OpenAI 协�
   platform/launch.py
   platform/start_windows.cmd
   platform/start_macos.command
-  backend/openwebui_adapter.py
-  integrations/openwebui_law_workbench_pipe.py
 ```
 
 当前已覆盖的主要能力包括案件和公开资料隔离、PDF/DOCX/TXT/MD 导入、重复和版本处理、自然语言检索、稳定引用、研究计划、外发确认、模型失败保留、历史会话、Word 导出、备份恢复和法律代码只读清单。
 
-日常跨平台入口已统一为 `platform/start_windows.cmd` 和 `platform/start_macos.command`。两个入口都调用同一套 `platform/launch.py`，默认不自动打开浏览器，在终端输出可手动输入的工作台地址。Open WebUI 保留为可选集成，不参与普通工作台的启动流程。macOS 实机检查步骤见 `docs/macos-acceptance.md`。
+日常跨平台入口已统一为 `platform/start_windows.cmd` 和 `platform/start_macos.command`。两个入口都调用同一套 `platform/launch.py`，默认不自动打开浏览器，在终端输出可手动输入的工作台地址。macOS 实机检查步骤见 `docs/macos-acceptance.md`。
 
 ## 4. 已知限制和待办
 
@@ -80,7 +78,6 @@ Open WebUI 集成试验第一轮已纳入本基线。适配层只做 OpenAI 协�
 | GAP-09 | macOS 原生 Chrome 流程在 Windows 上跳过 | 发布闸门 | `tests/test_macos_chrome_e2e.py` | 在目标 macOS 执行同一命令 |
 | GAP-10 | WPS 实际排版、脱敏现场案件、真实 macOS 换机和 A 到 H 现场验收未完成 | 发布闸门 | `02_项目资料/`、`03_测试与验收/` | 形成现场记录和签收结论 |
 | GAP-11 | Windows 和 macOS 的源码包、双击入口和换机路径需要真实目标机器记录 | P1 | `platform/package.py`、`tests/test_packaging.py` | 自动化已覆盖包清单、随机工作目录、Windows `.cmd` 和解包恢复，macOS 原生入口仍需现场执行 |
-| GAP-12 | Open WebUI 目标部署的真实目录账号和脱敏案件验收仍未完成 | 发布闸门 | `backend/openwebui_adapter.py`、`backend/storage.py`、`integrations/openwebui_law_workbench_pipe.py`、`tests/test_openwebui_adapter.py`、`tests/test_openwebui_pipe.py` | Windows 本机已完成两个真实密码账号登录、最小模型可见范围、身份映射、`case_members`、成员过滤、反向代理信任边界、跨案 403 和历史会话隔离。目标部署仍需记录真实目录用户和数据脱敏结果 |
 
 ### P0-02 已完成
 
@@ -148,47 +145,6 @@ Open WebUI 集成试验第一轮已纳入本基线。适配层只做 OpenAI 协�
 - `tests/test_packaging.py` 覆盖两个目标包的清单哈希和排除规则、从随机工作目录启动、Windows `.cmd` smoke test、macOS shell 入口路径检查，以及解包应用在新数据目录恢复 ZIP 迁移包后再次启动。
 - 当前 Windows 自动化证据已完成。macOS 原生 shell 和 Chrome 仍需要在目标 macOS 执行同一命令并保留现场输出。
 
-### Open WebUI 集成试验第一轮已完成
-
-- 新增 `/openwebui/v1/models` 和 `/openwebui/v1/chat/completions`，使用 OpenAI Chat Completions 形状，支持普通 JSON 和简单 SSE 流式响应。
-- 新增 `backend/openwebui_adapter.py`，只解析模型、消息、案件、安全元数据和会话标识。适配层不直接调用裸 `/api/chat`，而是复用 `/api/research` 使用的共享研究路径。
-- 请求通过 `metadata.case_id` 固定案件范围。搜索、任务、外发材料和响应引用都来自当前案件，客户端提交的引用字段会被忽略。
-- 响应通过 `x_workbench` 返回任务 ID、案件 ID、引用列表、外发材料、`citation_status`、`guard_status` 和模型调用状态。每条引用保留 `document_id`、`version_id`、`passage_id`、`case_id` 和定位信息。
-- 响应同时提供 Open WebUI 原生 `sources` 结构。Pipe 在页面回答末尾补充 Markdown 来源段落，显示标题、段落位置和摘录，避免当前页面版本把 `<source>` 标签直接当作普通文本。
-- `external_allowed=true` 必须同时提供明确确认和预览后的 `external_material_ids`。跨案件材料、无可靠命中、材料顺序变化和未确认外发都会在创建任务或调用模型前拒绝。
-- `conversation_id` 首次绑定案件后禁止切换案件。配置 `WORKBENCH_OPENWEBUI_TOKEN` 后适配端点启用 Bearer 鉴权。
-- 会话绑定当前保存在后端进程内存中，后端重启后需要由 Open WebUI 重新建立会话绑定。
-- `tests/test_openwebui_adapter.py` 覆盖案件隔离、引用绑定、伪造引用忽略、跨案材料拒绝、无命中外发拒绝、确认边界、会话换案、SSE 和可选令牌。
-- `integrations/openwebui_law_workbench_pipe.py` 支持动态 `CASE_ID` 下拉、`metadata.case_id`、会话标识、流式代理、原生 `sources` 和页面来源段落。`tests/test_openwebui_pipe.py` 覆盖动态案件列表、案件绑定、引用和 SSE。
-- `__user__` 的 `id`、`email` 和 `role` 会进入 Pipe 请求 metadata，并通过 `X-OpenWebUI-User-*` 请求头传给工作台。`WORKBENCH_OPENWEBUI_TOKEN` 通过后才信任这些身份头，metadata 与可信请求头不一致时返回 `identity_mismatch`。
-- 新增 `case_members` 表和 `/openwebui/v1/cases`。普通用户只能看到成员案件，管理员可以查看全部案件。研究请求会在创建任务前检查案件成员关系，无权限时返回 `403 case_access_denied`。
-- 管理员可以通过 `/api/cases/{case_id}/members` 管理 `owner`、`editor` 和 `viewer` 成员，成员关系纳入 ZIP 迁移包。`tests/test_openwebui_adapter.py` 覆盖用户列表过滤、管理员全量可见、未授权案件、可信身份伪造、成员管理和公共 API 兼容边界。
-
-### Open WebUI 页面联调已完成
-
-- 在 Windows 本机启动官方 Open WebUI v0.14.3 Docker 实例，容器通过 `host.docker.internal:8765` 访问工作台模型和案件列表。
-- Settings → Functions 导入并启用 `法律研究工作台` Pipe。模型控件中的 `CASE_ID` 动态下拉显示公开资料、页面联调甲案和页面联调乙案。
-- 甲案页面会话返回 `ui-case-a` 私有材料和来源段落。乙案新会话只返回 `ui-case-b` 私有材料，未出现甲案内容。
-- 页面请求使用 Open WebUI 的 `base_user_prompt`、`chat_id` 和流式响应路径。后端 `x_workbench.case_id`、结构化 `sources` 和完成状态已通过本机 HTTP 与页面结果交叉核对。
-- 当前页面实例使用 `WEBUI_AUTH=true` 和本地测试账号，已确认管理员及普通用户的 `__user__.id`、`role` 会进入 Pipe。甲用户下拉显示公开资料和甲案，乙用户下拉显示公开资料和乙案。生产目录登录、真实模型和脱敏资料仍属于发布闸门。
-
-### Open WebUI 身份与案件权限验收已完成
-
-- 自动化测试为用户 A 和用户 B 分配不同 `case_members`，分别验证案件下拉只显示有权案件，用户 A 选择用户 B 的案件时在研究前得到 `403 case_access_denied`。
-- 管理员身份可以查看全部案件并管理成员。没有 Bearer Token 的身份字段被拒绝，可信请求头与 metadata 不一致时返回 `identity_mismatch`。
-- Pipe 已把 Open WebUI `__user__` 的 `id`、`email` 和 `role` 传到后端，后端将用户 ID 写入 `x_workbench.user_id`，并以同一身份执行案件范围检索和引用绑定。
-- Windows 实时后端已用真实管理员身份创建 `live-user-a` 的甲案成员关系，实时 `/openwebui/v1/cases` 只返回甲案，访问乙案返回 `403`。这验证了页面令牌注入、身份头和成员过滤的联通路径。
-- 成员关系随备份恢复，旧的普通 `/api/cases` 在没有 Open WebUI 身份上下文时保持原有本机管理行为。
-- Windows 本机已完成 A、B 两个密码账号的登录和退出切换。A 用户的历史会话含 `ui-case-a` 材料和来源，B 用户的历史侧栏只显示乙案会话，直接打开 A 会话 URL 会回到新对话页。当前容器使用 `BYPASS_MODEL_ACCESS_CONTROL=false`，通过 `law_workbench_case_aware.law-workbench` 模型记录和 `legal-research-workbench` 目录组的 `read` 授权保留最小可见范围。公开注册已关闭。
-
-### Open WebUI 生产配置收口已完成
-
-- 当前 Windows Docker 验收实例使用 `WEBUI_AUTH=true`、`ENABLE_SIGNUP=false`、`ENABLE_LOGIN_FORM=true` 和 `BYPASS_MODEL_ACCESS_CONTROL=false`。匿名注册请求返回 403。
-- Open WebUI 的函数记录仍只有 `law_workbench_case_aware`。另建的模型记录使用 manifold 实际 ID `law_workbench_case_aware.law-workbench`，所有者为管理员，`access_grant` 只包含 `legal-research-workbench` 目录组的 `read` 权限。甲、乙测试用户属于该组，管理员、甲用户和乙用户均可见，未授权普通用户不可见。
-- 反向代理信任验收已覆盖无令牌 401、错误令牌 401、通用 `X-Forwarded-User` 伪造 403、身份与 metadata 不一致 403、跨案件访问 403，以及正确身份头和令牌的成员列表访问。
-- 代理必须先完成 Open WebUI 登录，剥离客户端传入的 `X-OpenWebUI-User-*`，再注入真实身份头和工作台 Bearer Token。工作台不读取通用 `X-Forwarded-User`。
-- `docs/openwebui-target-acceptance.md` 记录目标 Windows、macOS 登录、案件权限、历史会话和换机恢复步骤。当前 Windows 使用目录组夹具完成了后端权限与换机恢复测试，真实 LDAP、SCIM 和原生 macOS 登录仍需在目标部署执行。
-
 ## 5. AC-01 到 AC-12 验收矩阵
 
 状态说明如下。
@@ -205,9 +161,9 @@ Open WebUI 集成试验第一轮已纳入本基线。适配层只做 OpenAI 协�
 | AC-04 | 文字 PDF 和 DOCX 导入后按独特短语检索，显示页码或段落 | `tests/test_storage.py` 覆盖文字 PDF 页码定位，`tests/test_api_workbench.py` 覆盖导入结果 | 浏览器证据已验证正文定位和引用回查 | 已通过 | 保留扫描 PDF 作为 OCR 边界，不扩大 AC-04 含义 |
 | AC-05 | 对未预置答案的问题进行研究，引用当前材料，未引用内容待核 | `tests/test_answer_guard.py`、`tests/test_api_workbench.py`、`tests/test_exporter.py` 覆盖反方结构和待核导出 | 使用本地确定性假服务 | 部分验证 | 在真实供应商环境复核复杂问题的事实、法源、分析、反方和待核断言 |
 | AC-06 | 外发关闭时不发送外部请求，本地检索仍可用 | `tests/test_api_workbench.py` 和浏览器研究流程测试覆盖 `external_allowed=false`，新增无可靠命中外发阻断 | 当前证据为本地 HTTP 服务和假模型 | 已通过 | 在真实供应商环境复核授权范围和数据保留 |
-| AC-07 | 甲乙两案隔离，乙案内容不进入甲案回答、外发清单和 Word | `test_browser_case_isolation_for_documents_search_and_research`、外发清单测试、`tests/test_openwebui_adapter.py`、`tests/test_openwebui_pipe.py` | Windows 本机两个真实密码账号分别显示有权案件，甲用户访问乙案返回 403，乙用户回答只含乙案材料和来源 | 部分验证 | 在目标部署使用真实目录账号重跑隔离场景并核对多用户权限 |
+| AC-07 | 甲乙两案隔离，乙案内容不进入甲案回答、外发清单和 Word | `test_browser_case_isolation_for_documents_search_and_research` 和外发清单测试 | Windows Chrome 已验证公开资料与案件资料隔离 | 已通过 | 在目标 macOS 使用同一组脱敏材料复核隔离场景 |
 | AC-08 | 401、429、超时和响应格式错误分类，保留检索且不自动重试 | `tests/test_model_provider.py`、API 测试、浏览器失败测试 | 使用本地假服务模拟故障 | 已通过 | 将无命中和未确认边界纳入同一组安全回归 |
-| AC-09 | 关闭页面后重新打开历史会话，已完成结果可读，未完成状态真实 | 历史筛选、研究流程、恢复和浏览器刷新测试，`test_same_user_can_reopen_history_but_other_user_cannot_reuse_it` 覆盖同用户重开、跨用户复用会话 ID拒绝，身份与案件权限测试覆盖成员关系 | Windows 本机已用两个真实密码账号登录。A 会话可显示甲案回答和来源，B 侧栏只显示乙会话，直接打开 A URL 不返回内容 | 部分验证 | 在目标部署重开两个真实目录账号的会话并核对任务 ID、案件 ID、来源和权限 |
+| AC-09 | 关闭页面后重新打开历史会话，已完成结果可读，未完成状态真实 | 历史筛选、研究流程、恢复和浏览器刷新测试，`test_same_user_can_reopen_history_but_other_user_cannot_reuse_it` 覆盖同一用户重开和会话范围校验 | Windows Chrome 已验证刷新后历史任务、引用和案件范围仍可读取 | 部分验证 | 在目标 macOS 使用同一资料目录流程复核任务 ID、案件 ID、来源和权限 |
 | AC-10 | 导出可编辑 Word，章节稳定，至少三处引用可回查 | `tests/test_exporter.py`、`tests/test_storage.py`、`tests/test_api_workbench.py`、浏览器研究和 Word 导出测试 | 已用 Python 重新打开 DOCX，未用目标 WPS 实测 | 部分验证 | 完成 WPS 实机检查，并在另一目录或另一台机器验证记录与文件恢复 |
 | AC-11 | 备份和恢复资料、会话、引用，校验失败时拒绝覆盖 | `tests/test_backup.py`、`tests/test_storage.py`、`tests/test_api_workbench.py`、浏览器备份恢复和篡改拒绝测试，`tests/test_packaging.py` 覆盖解包应用在新数据目录恢复后启动 | Windows 临时目录已完成应用包加迁移包组合验证，macOS 仍需目标机器实测 | 部分验证 | 在目标 macOS 使用同一应用包和 ZIP 包恢复并核对原件、Word 导出和记录 |
 | AC-12 | 法律代码目录只读，文件摘要和修改时间可见且不被修改 | `tests/test_backend.py`、法律代码 manifest 浏览器测试 | Windows 本机已验证，符号链接分支因权限跳过 | 部分验证 | 在有符号链接权限的环境补跑，保留当前跳过原因 |
@@ -239,10 +195,5 @@ Open WebUI 集成试验第一轮已纳入本基线。适配层只做 OpenAI 协�
 9. 已完成 P1-03 跨平台备份迁移包
 10. 已完成 P1-04 Windows 和 macOS 源码包、启动和换机自动化验收
 11. 重新执行 AC-01 到 AC-08
-12. 已完成 Open WebUI 适配层第一轮边界试验
-13. 已在 Windows 本机真实 Open WebUI 页面完成案件选择、`metadata.case_id`、来源显示和流式响应联调
-14. 已完成 Open WebUI 身份映射、`case_members` 和案件权限自动化验收
-15. 已完成 Windows 本机双账号登录、案件权限和历史会话验收
-16. 在目标部署补充真实目录身份映射、多用户权限和历史会话验收
 
-Open WebUI 集成应以当前后端 API 为业务边界。它不能替代案件隔离、引用绑定、外发确认和任务状态保存。
+当前版本的验收范围是内置前端、普通启动器、模型供应商配置、案件隔离、研究流程、Word 导出和跨系统迁移。

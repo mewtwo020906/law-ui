@@ -63,6 +63,6 @@ python3 -m unittest tests.test_model_provider tests.test_api_workbench -v
 
 ## 5. 换机和结果对照
 
-不要复制正在使用的 SQLite 文件、浏览器 Cookie 或 Open WebUI secret。Windows 先下载包含原件和导出记录的 ZIP 迁移包，在 macOS 新建资料目录并恢复该包。随后用同一个问题、同一组材料和同一个模型配置分别研究，核对引用数量、定位、Word 章节和待核实状态。
+不要复制正在使用的 SQLite 文件或浏览器 Cookie。Windows 先下载包含原件和导出记录的 ZIP 迁移包，在 macOS 新建资料目录并恢复该包。随后用同一个问题、同一组材料和同一个模型配置分别研究，核对引用数量、定位、Word 章节和待核实状态。
 
-当前 Windows 自动化可以证明代码路径和包格式一致。原生 macOS Chrome、WPS、Docker 和真实供应商的结果必须在目标 macOS 上执行后再标为通过。
+当前 Windows 自动化可以证明代码路径和包格式一致。原生 macOS Chrome、WPS 和真实供应商的结果必须在目标 macOS 上执行后再标为通过。

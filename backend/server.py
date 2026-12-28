@@ -11,7 +11,6 @@ import mimetypes
 import platform as host_platform
 from pathlib import Path
 import sys
-import threading
 import time
 from urllib.parse import parse_qs, quote, urlsplit
 
@@ -24,10 +23,6 @@ try:
     from .official_sources import OfficialSourceAdapter
     from .answer_guard import build_answer_metadata
     from .law_code_manifest import build_law_code_manifest
-    from .openwebui_adapter import (
-        OpenWebUIError, authorize as authorize_openwebui, bind_conversation, identity_is_trusted,
-        completion_response, models_response, parse_chat_request, stream_events,
-    )
 except ImportError:
     from exporter import ExportError, export_docx
     from model_provider import ModelProvider, ProviderNotConfigured
@@ -37,10 +32,6 @@ except ImportError:
     from official_sources import OfficialSourceAdapter
     from answer_guard import build_answer_metadata
     from law_code_manifest import build_law_code_manifest
-    from openwebui_adapter import (
-        OpenWebUIError, authorize as authorize_openwebui, bind_conversation, identity_is_trusted,
-        completion_response, models_response, parse_chat_request, stream_events,
-    )
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 VERSION = "0.4.0"
@@ -66,8 +57,6 @@ class LocalServer(ThreadingHTTPServer):
                 self.provider = provider
         self.scholars = ScholarMode(self.storage)
         self.official_sources = OfficialSourceAdapter(self.storage)
-        self.openwebui_conversations: dict[str, str] = {}
-        self.openwebui_conversations_lock = threading.RLock()
 
     def server_close(self) -> None:
         try:
@@ -133,7 +122,7 @@ def _apply_material_scope(result: dict, data: dict) -> dict:
 
 
 def _run_research(app: LocalServer, data: dict) -> tuple[dict, dict]:
-    """Run the shared research path used by JSON API and Open WebUI."""
+    """Run the shared research path used by the built-in frontend and API."""
     question = data.get("question")
     if not isinstance(question, str) or not question.strip():
         raise ValueError("question_required")
@@ -351,9 +340,6 @@ class ApiHandler(BaseHTTPRequestHandler):
     def _error(self, error: Exception, status: int = 400) -> None:
         self._json(status, {"ok": False, "error": str(error)})
 
-    def _openwebui_error(self, error: Exception, status: int = 400, code: str = "invalid_request") -> None:
-        self._json(status, {"error": {"message": str(error), "type": "invalid_request_error", "code": code}})
-
     def do_OPTIONS(self) -> None:
         self.send_response(204)
         self._headers(0)
@@ -364,16 +350,6 @@ class ApiHandler(BaseHTTPRequestHandler):
         route = parsed.path
         params = parse_qs(parsed.query)
         try:
-            if route == "/openwebui/v1/models":
-                authorize_openwebui(self.headers)
-                self._json(200, models_response())
-                return
-            if route == "/openwebui/v1/cases":
-                identity = authorize_openwebui(self.headers)
-                if not identity.user_id and identity.role != "admin":
-                    raise OpenWebUIError("案件列表需要可信的 Open WebUI 用户身份", "case_identity_required", 403)
-                self._json(200, {"ok": True, "cases": self.app.storage.list_cases(identity.user_id, identity.role)})
-                return
             if route == "/api/health":
                 self._json(200, {"ok": True, "service": "backend", "version": VERSION,
                                  "python": host_platform.python_version(), "platform": sys.platform,
@@ -401,30 +377,13 @@ class ApiHandler(BaseHTTPRequestHandler):
                                  "law_code": build_law_code_manifest(),
                                  "provider": {**self.app.provider.status(), "provider_id": self.app.active_provider_id},
                                  "api_version": VERSION,
-                                 "features": ["import", "search", "case_isolation", "research_tasks", "research_flow_s00_s09", "writing_cards", "backup_restore", "official_historical_sources", "case_import", "scholar_mode", "docx_export", "export_records", "original_file_storage", "external_material_manifest", "openwebui_adapter", "soft_delete", "backup_integrity", "law_code_manifest"]})
+                                 "features": ["import", "search", "case_isolation", "research_tasks", "research_flow_s00_s09", "writing_cards", "backup_restore", "official_historical_sources", "case_import", "scholar_mode", "docx_export", "export_records", "original_file_storage", "external_material_manifest", "soft_delete", "backup_integrity", "law_code_manifest"]})
                 return
             if route == "/api/law-code/manifest":
                 self._json(200, {"ok": True, "manifest": build_law_code_manifest()})
                 return
             if route == "/api/cases":
-                user_id = params.get("user_id", [None])[0]
-                if user_id and not identity_is_trusted(self.headers):
-                    cases = []
-                elif identity_is_trusted(self.headers):
-                    identity = authorize_openwebui(self.headers)
-                    if not identity.user_id and identity.role != "admin":
-                        raise OpenWebUIError("案件列表需要可信的 Open WebUI 用户身份", "case_identity_required", 403)
-                    cases = self.app.storage.list_cases(identity.user_id, identity.role)
-                else:
-                    cases = self.app.storage.list_cases()
-                self._json(200, {"ok": True, "cases": cases})
-                return
-            if route.startswith("/api/cases/") and route.endswith("/members"):
-                case_id = route.removeprefix("/api/cases/")[:-len("/members")].rstrip("/")
-                identity = authorize_openwebui(self.headers)
-                if not identity_is_trusted(self.headers) or identity.role != "admin":
-                    raise OpenWebUIError("只有 Open WebUI 管理员可以查看案件成员", "case_members_forbidden", 403)
-                self._json(200, {"ok": True, "members": self.app.storage.list_case_access(case_id)})
+                self._json(200, {"ok": True, "cases": self.app.storage.list_cases()})
                 return
             if route == "/api/scholars":
                 self._json(200, {"ok": True, "scholars": self.app.scholars.list_scholars()})
@@ -539,8 +498,6 @@ class ApiHandler(BaseHTTPRequestHandler):
                 self._json(200 if task else 404, {"ok": True, "task": task} if task else {"ok": False, "error": "task_not_found"})
                 return
             self._json(404, {"ok": False, "error": "not_found"})
-        except OpenWebUIError as error:
-            self._openwebui_error(error, error.status, error.code)
         except (ValueError, TypeError) as error:
             self._error(error)
 
@@ -549,48 +506,11 @@ class ApiHandler(BaseHTTPRequestHandler):
         try:
             data = self._body()
         except (ValueError, TypeError, UnicodeDecodeError, json.JSONDecodeError) as error:
-            if route.startswith("/openwebui/"):
-                self._openwebui_error(error)
-            else:
-                self._error(error)
+            self._error(error)
             return
         try:
             if route == "/api/echo":
                 self._json(200, {"ok": True, "data": data})
-                return
-            if route == "/openwebui/v1/chat/completions":
-                try:
-                    identity = authorize_openwebui(self.headers)
-                    metadata = data.get("metadata") if isinstance(data, dict) else None
-                    if isinstance(metadata, dict):
-                        if any(metadata.get(field) is not None for field in ("user_id", "user_email", "user_role")) and not identity_is_trusted(self.headers):
-                            raise OpenWebUIError("Open WebUI 用户身份必须通过可信令牌传递", "identity_untrusted", 403)
-                        for field, actual in (("user_id", identity.user_id), ("user_email", identity.email), ("user_role", identity.role)):
-                            claimed = metadata.get(field)
-                            if claimed is not None and str(claimed).strip() != str(actual or "").strip():
-                                raise OpenWebUIError("Open WebUI 用户身份与可信请求头不一致", "identity_mismatch", 403)
-                    chat_request = parse_chat_request(
-                        data, request_id=self.headers.get("X-Request-ID"), identity=identity,
-                    )
-                    if chat_request.case_id:
-                        if not identity.user_id:
-                            raise OpenWebUIError("案件访问需要可信的 Open WebUI 用户身份", "case_identity_required", 403)
-                        if not self.app.storage.case_access(chat_request.case_id, identity.user_id, identity.role):
-                            raise OpenWebUIError("当前用户无权访问该案件", "case_access_denied", 403)
-                    with self.app.openwebui_conversations_lock:
-                        bind_conversation(self.app.openwebui_conversations, chat_request.conversation_id, chat_request.case_id)
-                    finished, _ = _run_research(self.app, chat_request.research_payload())
-                    completion = completion_response(finished, chat_request)
-                    if chat_request.stream:
-                        self._sse(stream_events(completion))
-                    else:
-                        self._json(200, completion)
-                except OpenWebUIError as error:
-                    self._openwebui_error(error, error.status, error.code)
-                except ProviderNotConfigured as error:
-                    self._openwebui_error(error, 503, "provider_not_configured")
-                except (ValueError, TypeError) as error:
-                    self._openwebui_error(error)
                 return
             if route == "/api/chat":
                 messages = data.get("messages")
@@ -608,24 +528,9 @@ class ApiHandler(BaseHTTPRequestHandler):
                 self._json(200, {"ok": True, "answer": answer, "provider": self.app.provider.status()})
                 return
             if route == "/api/cases":
-                owner_user_id = data.get("owner_user_id")
-                if owner_user_id:
-                    identity = authorize_openwebui(self.headers)
-                    if not identity_is_trusted(self.headers) or identity.role != "admin":
-                        raise OpenWebUIError("只有 Open WebUI 管理员可以指定案件归属", "case_owner_forbidden", 403)
                 self._json(201, {"ok": True, "case": self.app.storage.create_case(
-                    data.get("name", ""), data.get("id"), owner_user_id=owner_user_id,
+                    data.get("name", ""), data.get("id"),
                 )})
-                return
-            if route.startswith("/api/cases/") and route.endswith("/members"):
-                case_id = route.removeprefix("/api/cases/")[:-len("/members")].rstrip("/")
-                if not case_id or not data.get("user_id"):
-                    raise ValueError("case_id 和 user_id 必填")
-                identity = authorize_openwebui(self.headers)
-                if not identity_is_trusted(self.headers) or identity.role != "admin":
-                    raise OpenWebUIError("只有 Open WebUI 管理员可以管理案件成员", "case_members_forbidden", 403)
-                member = self.app.storage.grant_case_access(case_id, data["user_id"], data.get("role", "viewer"))
-                self._json(200, {"ok": True, "member": member})
                 return
             if route == "/api/scholars/import":
                 result = self.app.scholars.import_book(**data)

@@ -54,19 +54,10 @@ class PortableBundleTests(unittest.TestCase):
                     self.assertIn("package-manifest.json", names)
                     self.assertIn("platform/launch.py", names)
                     self.assertIn(package_builder.STARTERS[target], names)
-                    self.assertIn(package_builder.OPENWEBUI_STARTERS[target], names)
                     self.assertNotIn(
                         "platform/start_macos.command" if target == "windows" else "platform/start_windows.cmd",
                         names,
                     )
-                    self.assertNotIn(
-                        "platform/start_openwebui.command" if target == "windows" else "platform/start_openwebui_windows.cmd",
-                        names,
-                    )
-                    if target == "windows":
-                        self.assertIn("platform/start_openwebui_windows.vbs", names)
-                    else:
-                        self.assertNotIn("platform/start_openwebui_windows.vbs", names)
                     if target == "macos":
                         mode = (archive.getinfo("platform/start_macos.command").external_attr >> 16) & 0o777
                         self.assertEqual(mode, 0o755)
@@ -285,37 +276,6 @@ class PortableBundleTests(unittest.TestCase):
         self.assertIn("sys.version_info >= (3, 12)", script)
         self.assertIn('exec "$python_command" platform/launch.py --no-browser "$@"', script)
 
-    def test_macos_openwebui_command_uses_project_python_and_version_check(self) -> None:
-        script = (ROOT / "platform" / "start_openwebui.command").read_text(encoding="utf-8")
-        self.assertTrue(script.startswith("#!/bin/sh\n"))
-        self.assertIn('cd -P "$(dirname "$0")/.."', script)
-        self.assertIn('elif [ -x ".venv/bin/python" ]', script)
-        self.assertIn("sys.version_info >= (3, 12)", script)
-        self.assertIn('exec "$python_command" platform/start_openwebui.py --shell "$@"', script)
-
-    def test_macos_finder_app_is_only_in_macos_bundle_and_has_executable_entry(self) -> None:
-        app_entry = ROOT / "platform" / "LawWorkbench.app" / "Contents" / "MacOS" / "LawWorkbench"
-        plist = ROOT / "platform" / "LawWorkbench.app" / "Contents" / "Info.plist"
-        self.assertTrue(app_entry.is_file())
-        self.assertTrue(plist.is_file())
-        app_script = app_entry.read_text(encoding="utf-8")
-        self.assertIn("start_openwebui.py", app_script)
-        self.assertIn("--no-browser", app_script)
-        self.assertIn("--shell", app_script)
-        self.assertIn("127.0.0.1:5173", app_script)
-        self.assertIn("/usr/bin/open", app_script)
-        self.assertIn("/usr/bin/osascript", app_script)
-        with tempfile.TemporaryDirectory() as folder:
-            mac_bundle = package_builder.build_bundle("macos", folder)
-            windows_bundle = package_builder.build_bundle("windows", folder)
-            with zipfile.ZipFile(mac_bundle) as archive:
-                self.assertIn("platform/LawWorkbench.app/Contents/Info.plist", archive.namelist())
-                self.assertIn("platform/LawWorkbench.app/Contents/MacOS/LawWorkbench", archive.namelist())
-                mode = (archive.getinfo("platform/LawWorkbench.app/Contents/MacOS/LawWorkbench").external_attr >> 16) & 0o777
-                self.assertEqual(mode, 0o755)
-            with zipfile.ZipFile(windows_bundle) as archive:
-                self.assertFalse(any(name.startswith("platform/LawWorkbench.app/") for name in archive.namelist()))
-
     def test_start_scripts_have_user_data_defaults(self) -> None:
         windows = (ROOT / "platform" / "start_windows.cmd").read_text(encoding="utf-8")
         macos = (ROOT / "platform" / "start_macos.command").read_text(encoding="utf-8")
@@ -324,11 +284,10 @@ class PortableBundleTests(unittest.TestCase):
         self.assertIn("WORKBENCH_DATA_DIR", macos)
 
     def test_windows_wrappers_validate_python_before_launching(self) -> None:
-        for name in ("start_windows.cmd", "start_openwebui_windows.cmd"):
-            script = (ROOT / "platform" / name).read_text(encoding="utf-8")
-            self.assertNotIn("where python", script.lower())
-            self.assertIn("python --version", script)
-            self.assertIn("py -3.12 --version", script)
+        script = (ROOT / "platform" / "start_windows.cmd").read_text(encoding="utf-8")
+        self.assertNotIn("where python", script.lower())
+        self.assertIn("python --version", script)
+        self.assertIn("py -3.12 --version", script)
 
     def test_launcher_accepts_workbench_data_dir_default(self) -> None:
         launch_path = ROOT / "platform" / "launch.py"

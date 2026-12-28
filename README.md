@@ -11,8 +11,6 @@
 - 两个入口都默认不自动打开浏览器，终端会显示 `http://127.0.0.1:5173/`。使用自定义后端端口时，显示的地址会带上 `backend` 参数
 - 关闭工作台时回到启动窗口按 `Ctrl+C`。macOS Finder 双击 `.command` 时会打开终端窗口，保持该窗口运行即可
 
-Open WebUI 集成属于可选入口。Windows 使用 `platform/start_openwebui_windows.cmd`，macOS 使用 `platform/LawWorkbench.app` 或 `platform/start_openwebui.command`。它们不是日常工作台的必需步骤。
-
 命令行启动仍然可用。Windows PowerShell：
 
 ```powershell
@@ -32,12 +30,6 @@ python platform/launch.py --check --no-browser
 ```
 
 启动器会从自身所在目录定位项目，因此可以在任意工作目录执行。需要把资料库、原件和导出文件放到指定位置时，可增加 `--data-dir <目录>`。如果使用脚本，也可以预先设置 `WORKBENCH_DATA_DIR`。显式 `--data-dir` 的优先级高于环境变量。启动器会分别运行后端和静态前端，使用标准入口时由用户手动输入终端显示的地址。
-
-如果需要无终端窗口的 Open WebUI 壳，首次完成容器和 Pipe 配置后再使用对应的 Open WebUI 入口。普通工作台不需要 Docker、Open WebUI 或 Pipe。
-
-Windows 的 Open WebUI 入口启动失败时会显示弹窗，诊断日志位于 `%LOCALAPPDATA%\LawWorkbench\logs\openwebui-launcher.log`。普通工作台入口只需要 Python，不依赖 Docker Desktop。
-
-macOS Finder 用户也可以双击 `platform/LawWorkbench.app`，不需要打开终端。命令行验收使用 `platform/start_openwebui.command --check --no-browser`，它会检查 Docker、Open WebUI 和工作台健康状态后退出，并保持 Open WebUI 容器不变。
 
 macOS 目标机的启动、原生 Chrome、WPS/Word、模型和跨系统迁移验收步骤见 [macOS 目标机验收](docs/macos-acceptance.md)。
 
@@ -106,32 +98,7 @@ python3 platform/launch.py --check --no-browser --data-dir "$HOME/LawWorkbenchDa
 - `POST /api/provider`，`POST /api/provider/test`
 - `POST /api/provider/clear-key` 清除当前或指定供应商的内存密钥和密钥引用
 - `POST /api/chat` 保留基础 OpenAI 兼容聊天接口
-- `GET /openwebui/v1/models` 提供 Open WebUI 可选择的 `law-workbench` 模型
-- `POST /openwebui/v1/chat/completions` 提供 OpenAI Chat Completions 适配层，问题从最后一条 user 消息读取
 - `POST /api/echo` 用于链路检查
-
-## Open WebUI 集成试验
-
-Open WebUI 的 OpenAI 连接可以把 API 地址设置为 `http://127.0.0.1:8765/openwebui`，模型选择 `law-workbench`。适配层支持普通 JSON 和简单 SSE 流式响应，案件和安全字段放在请求 `metadata` 中：
-
-```json
-{
-  "model": "law-workbench",
-  "messages": [{"role": "user", "content": "本案的解除条件是什么？"}],
-  "metadata": {
-    "case_id": "case_example",
-    "conversation_id": "conversation_example",
-    "external_allowed": false,
-    "external_confirmed": false
-  }
-}
-```
-
-适配层只调用现有研究流程，不调用裸的 `/api/chat`。响应中的 `x_workbench` 保存任务 ID、案件 ID、真实引用、外发材料和引用防护状态。客户端提交的 `citations` 不会被信任。一个 `conversation_id` 首次绑定案件后不能切换到另一案件。配置 `WORKBENCH_OPENWEBUI_TOKEN` 后，适配端点要求 `Authorization: Bearer <token>`，未配置时保持本机开发模式。
-
-外发必须同时提交 `external_allowed=true`、`external_confirmed=true` 和来自预览结果的 `external_material_ids`。适配层会再次按当前案件检索并校验材料顺序，未确认、跨案件材料、无可靠命中或材料发生变化都会拒绝请求。
-
-真实 Open WebUI 页面联调使用 [integrations/openwebui_law_workbench_pipe.py](integrations/openwebui_law_workbench_pipe.py)，导入和 Docker 地址说明见 [integrations/README.md](integrations/README.md)。Open WebUI 容器的主显示名称配置为“法律研究工作台”。当前上游版本会在名称后保留 `(Open WebUI)` 归属标识，项目不修改或遮挡该受许可保护的标识。
 
 ## 本地命令行检索
 
