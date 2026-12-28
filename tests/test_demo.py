@@ -23,6 +23,18 @@ class DemoTests(unittest.TestCase):
         self.assertNotIn("fetch(", script)
         self.assertNotIn("/api/", script)
 
+    def test_formal_frontend_exposes_switchable_demo_mode(self) -> None:
+        html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
+        app = (ROOT / "frontend" / "app.js").read_text(encoding="utf-8")
+        demo_script = (ROOT / "frontend" / "demo.js").read_text(encoding="utf-8")
+        self.assertIn('id="demoModeToggle"', html)
+        self.assertIn('href="demo.css"', html)
+        self.assertIn('src="demo.js"', html)
+        self.assertIn("demo=1", app)
+        self.assertIn("demoModeToggle", app)
+        self.assertNotIn("fetch(", demo_script)
+        self.assertNotIn("/api/", demo_script)
+
     def test_demo_server_check_passes(self) -> None:
         result = subprocess.run(
             [sys.executable, str(ROOT / "platform" / "demo.py"), "--check"],
