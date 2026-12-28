@@ -27,6 +27,7 @@ OPENWEBUI_STARTERS = {
     "windows": "platform/start_openwebui_windows.cmd",
     "macos": "platform/start_openwebui.command",
 }
+MACOS_APP_ROOT = "platform/LawWorkbench.app"
 INCLUDED_ROOTS = ("backend", "frontend", "platform", "README.md")
 EXCLUDED_PARTS = {
     ".git", ".venv", "__pycache__", ".pytest_cache", "data", "work", "dist",
@@ -63,6 +64,8 @@ def collect_files(target: str) -> list[Path]:
         for item in candidates:
             relative = item.relative_to(ROOT)
             if _is_safe_source_path(relative):
+                if MACOS_APP_ROOT in relative.as_posix() and target != "macos":
+                    continue
                 if relative.parent == Path("platform") and relative.name in {
                     "start_windows.cmd", "start_macos.command",
                     "start_openwebui_windows.cmd", "start_openwebui.command",
@@ -101,7 +104,10 @@ def _manifest(target: str, files: list[Path]) -> dict:
 def _zip_info(name: str, source: Path | None = None) -> zipfile.ZipInfo:
     info = zipfile.ZipInfo(name, FIXED_ZIP_TIME)
     info.compress_type = zipfile.ZIP_DEFLATED
-    if source is not None and source.suffix == ".command":
+    executable = source is not None and (
+        source.suffix == ".command" or "/Contents/MacOS/" in name
+    )
+    if executable:
         info.external_attr = (0o100755 & 0xFFFF) << 16
     else:
         info.external_attr = (0o100644 & 0xFFFF) << 16

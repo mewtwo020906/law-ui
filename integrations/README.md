@@ -49,8 +49,25 @@ Pipe 更新后必须在 Open WebUI 的 Functions 页面重新保存。Open WebUI
 
 - Windows 双击 `platform/start_openwebui_windows.cmd`
 - macOS 双击 `platform/start_openwebui.command`
+- macOS Finder 无终端入口为 `platform/LawWorkbench.app`
 
 这两个入口会检查 Docker 引擎，启动或复用 `law-workbench-openwebui` 容器，从容器环境读取工作台令牌，启动本地工作台，然后打开 Open WebUI。脚本也会自动识别旧名称 `workbench-openwebui` 和 `open-webui`。脚本不会删除容器、数据卷或资料。容器使用其他名称时，可以在命令行增加 `--container-name <名称>`。
+
+在目标 macOS 上可以先运行 `platform/start_openwebui.command --check --no-browser` 做现场预检。预检会等待 Open WebUI HTTP 健康接口和工作台健康接口都可访问，然后输出容器名称、Open WebUI 地址和工作台地址。它会退出工作台进程，但不会停止或删除 Open WebUI 容器。Finder 双击 `platform/LawWorkbench.app` 时，启动过程在后台运行，日志位于 `~/Library/Logs/LawWorkbench/openwebui-launcher.log`。
+
+真实页面验收使用 `tests/test_macos_openwebui_e2e.py`。先在目标容器中保存 Pipe，并准备一个只含脱敏材料的工作台数据目录，再注入测试账号和运行时 Token：
+
+```bash
+export WORKBENCH_MACOS_OPENWEBUI_E2E=1
+export OPENWEBUI_EMAIL='test@example.test'
+export OPENWEBUI_PASSWORD='从密钥管理器临时注入'
+export WORKBENCH_OPENWEBUI_TOKEN='从密钥管理器临时注入'
+export WORKBENCH_DATA_DIR="$HOME/Library/Application Support/LawWorkbench/data"
+export WORKBENCH_MACOS_EVIDENCE_DIR="$PWD/records/macos-openwebui"
+python -m unittest tests.test_macos_openwebui_e2e -v
+```
+
+测试失败时先查看 `~/Library/Logs/LawWorkbench/start-openwebui.log` 和 Docker 容器日志。不要把账号密码、Token 或浏览器 Cookie 复制到验收记录。
 
 ## 本机启动
 

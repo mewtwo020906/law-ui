@@ -99,6 +99,27 @@ def _health(port: int) -> bool:
         return False
 
 
+def _openwebui_health(port: int) -> bool:
+    """Return whether the local Open WebUI HTTP endpoint is ready."""
+    for path in ("/health", "/"):
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=2) as response:
+                if 200 <= response.status < 400:
+                    return True
+        except (OSError, urllib.error.URLError):
+            continue
+    return False
+
+
+def _wait_openwebui(port: int, timeout: float = 30) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if _openwebui_health(port):
+            return True
+        time.sleep(.25)
+    return False
+
+
 def _stop_workbench(process: subprocess.Popen[str]) -> None:
     if process.poll() is not None:
         return
@@ -140,6 +161,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--frontend-port", type=int, default=5173)
     parser.add_argument("--data-dir", default=_default_data_dir())
     parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--check", action="store_true", help="启动并检查工作台与 Open WebUI，然后退出")
     args = parser.parse_args(argv)
 
     available, detail = _docker_available()
@@ -186,8 +208,19 @@ def main(argv: list[str] | None = None) -> int:
             print("工作台健康检查超时。", file=sys.stderr)
             return 6
         openwebui_port = _container_port(container_name, args.openwebui_port)
+        if not _wait_openwebui(openwebui_port):
+            print("Open WebUI 健康检查超时。请确认容器日志和端口映射。", file=sys.stderr)
+            return 7
         url = f"http://127.0.0.1:{openwebui_port}"
-        print(json.dumps({"workbench": f"http://127.0.0.1:{args.frontend_port}", "openwebui": url}, ensure_ascii=False), flush=True)
+        print(json.dumps({
+            "backend": f"http://127.0.0.1:{args.backend_port}",
+            "workbench": f"http://127.0.0.1:{args.frontend_port}",
+            "openwebui": url,
+            "openwebui_health": True,
+            "container": container_name,
+        }, ensure_ascii=False), flush=True)
+        if args.check:
+            return 0
         if not args.no_browser:
             webbrowser.open(url)
         print("工作台和 Open WebUI 已启动。按 Ctrl+C 关闭工作台。Open WebUI 容器会保持运行。", flush=True)

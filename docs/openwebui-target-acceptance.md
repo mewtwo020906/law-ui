@@ -95,10 +95,13 @@ mkdir -p records/macos-chrome
 export WORKBENCH_MACOS_EVIDENCE_DIR="$PWD/records/macos-chrome"
 python -m unittest tests.test_cross_platform_acceptance -q
 python -m unittest tests.test_macos_chrome_e2e -v
+WORKBENCH_MACOS_OPENWEBUI_E2E=1 OPENWEBUI_EMAIL=<test-email> OPENWEBUI_PASSWORD=<test-password> WORKBENCH_OPENWEBUI_TOKEN=<runtime-token> WORKBENCH_DATA_DIR="$HOME/Library/Application Support/LawWorkbench/data" python -m unittest tests.test_macos_openwebui_e2e -v
 python integrations/accept_openwebui_directory.py --platform macos --env-file <runtime-env-file> --require-provider --check-scim --user-id DIRECTORY_USER_ID --user-email DIRECTORY_USER_EMAIL --case-id CASE_A_ID --forbidden-case-id CASE_B_ID --record records/macos-directory.json
 ```
 
 `test_macos_chrome_e2e` 会先通过 `platform/start_macos.command --check` 验证原生启动入口，然后使用系统安装的 Google Chrome 完成页面连接、资料导入、检索、供应商连接、S00–S09 研究、Word 下载、外发确认、刷新和历史会话回查。设置 `WORKBENCH_MACOS_EVIDENCE_DIR` 后，测试会写入 `macos-chrome-e2e.json`、研究结果截图和历史会话截图。证据文件不保存密钥或模型请求正文。
+
+`test_macos_openwebui_e2e` 只在设置 `WORKBENCH_MACOS_OPENWEBUI_E2E=1` 的目标 Mac 上运行。它会先执行 `start_openwebui.command --check --no-browser`，等待 Docker 容器和工作台健康，再启动工作台后台进程，通过真实 Chrome 登录现有 Open WebUI 账号，检查 `法律研究工作台` Pipe、公开资料和案件下拉、带来源引用的流式回答以及刷新后的历史会话。该测试要求目标 Open WebUI 已完成 Pipe 配置，测试账号已存在，`WORKBENCH_DATA_DIR` 指向准备好的验收数据目录。证据写入 `WORKBENCH_MACOS_EVIDENCE_DIR`，不会把密码、Token 或回答正文写入 JSON。
 
 目标机器不能把 Windows 的测试数据库、浏览器 cookie 或 Open WebUI secret 复制到 macOS。换机前后只迁移工作台备份包和经过审核的 Open WebUI 配置。
 

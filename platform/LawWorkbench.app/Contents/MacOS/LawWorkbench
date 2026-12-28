@@ -1,0 +1,58 @@
+#!/bin/sh
+set -eu
+
+# Finder launches this bundle without requiring the user to open a terminal.
+ROOT="$(cd -P "$(dirname "$0")/../../../.." && pwd)"
+DATA_DIR="${WORKBENCH_DATA_DIR:-${HOME}/Library/Application Support/LawWorkbench/data}"
+LOG_DIR="${HOME}/Library/Logs/LawWorkbench"
+PID_FILE="${DATA_DIR}/openwebui-launcher.pid"
+LOG_FILE="${LOG_DIR}/openwebui-launcher.log"
+mkdir -p "$DATA_DIR" "$LOG_DIR"
+
+if [ -n "${ZAXI_PYTHON:-}" ]; then
+    python_command="$ZAXI_PYTHON"
+elif [ -x "$ROOT/.venv/bin/python" ]; then
+    python_command="$ROOT/.venv/bin/python"
+elif command -v python3 >/dev/null 2>&1; then
+    python_command="$(command -v python3)"
+else
+    /usr/bin/osascript -e 'display dialog "未找到 Python 3。请安装 Python 3.12 或设置 ZAXI_PYTHON。" with title "Law Workbench" buttons {"好"} default button "好"'
+    exit 2
+fi
+
+if ! "$python_command" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 12) else 1)' >/dev/null 2>&1; then
+    /usr/bin/osascript -e 'display dialog "需要 Python 3.12 或更高版本。" with title "Law Workbench" buttons {"好"} default button "好"'
+    exit 2
+fi
+
+if [ -f "$PID_FILE" ]; then
+    old_pid="$(cat "$PID_FILE" 2>/dev/null || true)"
+    if [ -n "$old_pid" ] && kill -0 "$old_pid" 2>/dev/null; then
+        /usr/bin/open "http://127.0.0.1:3000" >/dev/null 2>&1 || true
+        exit 0
+    fi
+    rm -f "$PID_FILE"
+fi
+
+nohup "$python_command" -B -u "$ROOT/platform/start_openwebui.py" --no-browser --data-dir "$DATA_DIR" >"$LOG_FILE" 2>&1 &
+launcher_pid=$!
+printf '%s\n' "$launcher_pid" > "$PID_FILE"
+
+(
+    attempts=0
+    while [ "$attempts" -lt 30 ]; do
+        if /usr/bin/curl -fsS --max-time 1 "http://127.0.0.1:3000/" >/dev/null 2>&1; then
+            /usr/bin/open "http://127.0.0.1:3000" >/dev/null 2>&1 || true
+            exit 0
+        fi
+        if ! kill -0 "$launcher_pid" 2>/dev/null; then
+            /usr/bin/osascript -e "display dialog \"启动失败。请查看 $LOG_FILE\" with title \"Law Workbench\" buttons {\"好\"} default button \"好\""
+            exit 1
+        fi
+        attempts=$((attempts + 1))
+        sleep 1
+    done
+    /usr/bin/osascript -e "display dialog \"Open WebUI 启动超时。请查看 $LOG_FILE\" with title \"Law Workbench\" buttons {\"好\"} default button \"好\""
+) >/dev/null 2>&1 &
+
+exit 0

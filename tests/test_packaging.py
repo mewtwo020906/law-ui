@@ -289,6 +289,27 @@ class PortableBundleTests(unittest.TestCase):
         self.assertIn("sys.version_info >= (3, 12)", script)
         self.assertIn('exec "$python_command" platform/start_openwebui.py "$@"', script)
 
+    def test_macos_finder_app_is_only_in_macos_bundle_and_has_executable_entry(self) -> None:
+        app_entry = ROOT / "platform" / "LawWorkbench.app" / "Contents" / "MacOS" / "LawWorkbench"
+        plist = ROOT / "platform" / "LawWorkbench.app" / "Contents" / "Info.plist"
+        self.assertTrue(app_entry.is_file())
+        self.assertTrue(plist.is_file())
+        app_script = app_entry.read_text(encoding="utf-8")
+        self.assertIn("start_openwebui.py", app_script)
+        self.assertIn("--no-browser", app_script)
+        self.assertIn("/usr/bin/open", app_script)
+        self.assertIn("/usr/bin/osascript", app_script)
+        with tempfile.TemporaryDirectory() as folder:
+            mac_bundle = package_builder.build_bundle("macos", folder)
+            windows_bundle = package_builder.build_bundle("windows", folder)
+            with zipfile.ZipFile(mac_bundle) as archive:
+                self.assertIn("platform/LawWorkbench.app/Contents/Info.plist", archive.namelist())
+                self.assertIn("platform/LawWorkbench.app/Contents/MacOS/LawWorkbench", archive.namelist())
+                mode = (archive.getinfo("platform/LawWorkbench.app/Contents/MacOS/LawWorkbench").external_attr >> 16) & 0o777
+                self.assertEqual(mode, 0o755)
+            with zipfile.ZipFile(windows_bundle) as archive:
+                self.assertFalse(any(name.startswith("platform/LawWorkbench.app/") for name in archive.namelist()))
+
     def test_start_scripts_have_user_data_defaults(self) -> None:
         windows = (ROOT / "platform" / "start_windows.cmd").read_text(encoding="utf-8")
         macos = (ROOT / "platform" / "start_macos.command").read_text(encoding="utf-8")
