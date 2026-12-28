@@ -21,6 +21,7 @@ if str(BACKEND) not in sys.path:
 
 from model_provider import ProviderNotConfigured  # noqa: E402
 from exporter import ExportError  # noqa: E402
+from web_search import WebSearchError  # noqa: E402
 from server import ApiHandler, LocalServer  # noqa: E402
 
 
@@ -219,6 +220,65 @@ class WorkbenchApiTests(unittest.TestCase):
         self.assertIn("\u6ca1\u6709\u53ef\u9760", payload["error"])
         self.assertEqual(self.httpd.provider.last_messages, [])
         self.assertEqual(self.httpd.storage.db.execute("SELECT COUNT(*) FROM tasks").fetchone()[0], 0)
+
+    def test_web_search_requires_external_confirmation(self) -> None:
+        with patch("server.search_web") as search:
+            status, _, payload = self.call("POST", "/api/research/preview", {
+                "question": "网页检索确认测试", "external_allowed": True,
+                "external_confirmed": False, "web_search": True,
+            })
+        self.assertEqual(status, 400)
+        self.assertIn("确认", payload["error"])
+        search.assert_not_called()
+
+    def test_confirmed_web_search_is_previewed_audited_and_guarded(self) -> None:
+        self.call("POST", "/api/import", {
+            "visibility": "public",
+            "files": [{"filename": "web-local.txt", "content": "标题：本地材料\n正文：WEB_LOCAL_TOKEN。"}],
+        })
+        web_result = [{
+            "title": "网页法源", "url": "https://example.com/law",
+            "snippet": "网页摘要 WEB_SEARCH_TOKEN。", "source": "DuckDuckGo",
+        }]
+        with patch("server.search_web", return_value=web_result):
+            status, _, preview = self.call("POST", "/api/research/preview", {
+                "question": "WEB_LOCAL_TOKEN", "external_allowed": True,
+                "external_confirmed": True, "web_search": True,
+            })
+            self.assertEqual(status, 200)
+            self.assertEqual(preview["web_search"]["status"], "success")
+            self.assertEqual(len(preview["web_materials"]), 1)
+            material_ids = [item["passage_id"] for item in preview["materials"]]
+            status, _, payload = self.call("POST", "/api/research", {
+                "question": "WEB_LOCAL_TOKEN", "external_allowed": True,
+                "external_confirmed": True, "web_search": True,
+                "external_material_ids": material_ids,
+            })
+        self.assertEqual(status, 200)
+        task = payload["task"]
+        self.assertEqual(task["answer_meta"]["web_search"]["status"], "success")
+        self.assertTrue(any(item["source_type"] == "web_search" for item in task["external_materials"]))
+        status, _, audit = self.call("GET", "/api/audit")
+        self.assertEqual(status, 200)
+        self.assertTrue(any(event["event_type"] == "external_web_search" for event in audit["events"]))
+
+    def test_web_search_failure_is_audited_and_does_not_call_model(self) -> None:
+        self.call("POST", "/api/import", {
+            "visibility": "public",
+            "files": [{"filename": "web-failure.txt", "content": "标题：本地材料\n正文：WEB_FAILURE_TOKEN。"}],
+        })
+        with patch("server.search_web", side_effect=WebSearchError("DuckDuckGo 网页检索失败")) as search:
+            status, _, payload = self.call("POST", "/api/research", {
+                "question": "WEB_FAILURE_TOKEN", "external_allowed": True,
+                "external_confirmed": True, "web_search": True,
+            })
+        self.assertEqual(status, 502)
+        self.assertIn("DuckDuckGo", payload["error"])
+        search.assert_called_once()
+        status, _, audit = self.call("GET", "/api/audit")
+        self.assertEqual(status, 200)
+        self.assertTrue(any(event["event_type"] == "external_web_search" and event["status"] == "failed" for event in audit["events"]))
+        self.assertEqual(self.httpd.provider.last_messages, [])
 
     def test_legal_skills_catalog_and_detail_are_read_only(self) -> None:
         status, _, payload = self.call("GET", "/api/legal-skills")

@@ -33,6 +33,8 @@
 
 `billvsme/law_ai` 采用可选本地资料源方式组合。`platform/import_law_ai.py` 只读取用户本地 `Law-Book`，把法律手册导入现有 SQLite 段落检索和引用回查流程，不引入 Gradio、Chroma、LangChain 旧依赖或第二个启动入口。上游法律手册不会随本仓库分发。
 
+网页检索使用 `backend/web_search.py` 的 DuckDuckGo 适配器，只有外发确认完成后才执行。网页结果进入外发材料和事实校验，搜索成功、空结果和失败都会写入审计日志。当前开发环境的 DuckDuckGo 连接返回不可用响应，因此真实成功路径仍需在目标网络环境验收。
+
 ## 3. 当前架构
 
 ```text

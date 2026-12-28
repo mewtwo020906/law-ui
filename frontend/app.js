@@ -203,7 +203,7 @@ function showTask(task) {
   const stepMarkup = steps.length ? `<h3>研究流程</h3><ol class="step-list">${steps.map(step => `<li><strong>${esc(step.id)} ${esc(step.name)}</strong><span class="step-status ${esc(step.status)}">${esc(step.status)}</span><small>${esc(step.reason || '')}${step.writing_cards?.length ? ' · 写法卡：' + esc(step.writing_cards.join('、')) : ''}</small></li>`).join('')}</ol>` : '';
   const externalMaterials = task.external_materials || [];
   const externalMarkup = task.external_allowed
-    ? `<h3>外发材料清单</h3>${externalMaterials.length ? `<ol class="external-material-list">${externalMaterials.map(item => `<li><strong>${esc(item.title)} · ${esc(item.location)}</strong><span>${esc(item.source || '本地资料')} · ${esc(item.visibility === 'private' ? '私人案件资料' : '公开资料')}</span><p>${esc(item.excerpt || '')}</p></li>`).join('')}</ol>` : '<p class="muted">没有命中材料，本次未向外部模型发送原文。</p>'}`
+    ? `<h3>外发材料清单</h3>${externalMaterials.length ? `<ol class="external-material-list">${externalMaterials.map(item => `<li><strong>${esc(item.title)} · ${esc(item.location)}</strong><span>${esc(item.source || '本地资料')} · ${esc(item.source_type === 'web_search' ? '网页摘要，待核实' : (item.visibility === 'private' ? '私人案件资料' : '公开资料'))}</span><p>${esc(item.excerpt || '')}</p></li>`).join('')}</ol>` : '<p class="muted">没有命中材料，本次未向外部模型发送原文。</p>'}`
     : '<h3>外发材料清单</h3><p class="muted">本次未开启外发，没有材料发送给外部模型。</p>';
   const meta = task.answer_meta || {};
   const sections = meta.sections || {};
@@ -212,7 +212,7 @@ function showTask(task) {
     : `<p class="muted">${esc(empty)}</p>`;
   const answerMetaMarkup = Object.keys(meta).length ? `<section class="answer-meta">
     <h3>Answer evidence status</h3>
-    <p><strong>citation_status</strong> ${esc(meta.citation_status || 'not_required')} | <strong>guard_status</strong> ${esc(meta.guard_status || 'passed')} | <strong>model_call_status</strong> ${esc(meta.model_call_status || (task.external_allowed ? 'unknown' : 'not_requested'))}</p>
+    <p><strong>citation_status</strong> ${esc(meta.citation_status || 'not_required')} | <strong>guard_status</strong> ${esc(meta.guard_status || 'passed')} | <strong>model_call_status</strong> ${esc(meta.model_call_status || (task.external_allowed ? 'unknown' : 'not_requested'))}${meta.web_search ? ` | <strong>web_search</strong> ${esc(meta.web_search.status)} (${esc(meta.web_search.result_count || 0)} 条)` : ''}</p>
     <h4>Material facts</h4>${metaList(meta.local_facts)}
     <h4>Sources</h4>${metaList(meta.sources)}
     <h4>External materials</h4>${metaList(meta.external_materials)}
@@ -229,7 +229,7 @@ function renderExternalManifest(materials, question) {
   externalManifestMaterials = materials;
   node.hidden = false;
   node.innerHTML = materials.length
-    ? `<strong>本次拟发送 ${materials.length} 条材料</strong><ol>${materials.map(item => `<li><strong>${esc(item.title)} · ${esc(item.location)}</strong><span>${esc(item.source || '本地资料')} · ${esc(item.visibility === 'private' ? '私人案件资料' : '公开资料')}</span><p>${esc(item.excerpt || '')}</p></li>`).join('')}</ol>`
+    ? `<strong>本次拟发送 ${materials.length} 条材料</strong><ol>${materials.map(item => `<li><strong>${esc(item.title)} · ${esc(item.location)}</strong><span>${esc(item.source || '本地资料')} · ${esc(item.source_type === 'web_search' ? '网页摘要，待核实' : (item.visibility === 'private' ? '私人案件资料' : '公开资料'))}</span><p>${esc(item.excerpt || '')}</p></li>`).join('')}</ol>`
     : '<strong>本次没有可靠命中材料</strong><p>为避免空材料外发，本次开启外部模型时会被阻止。请补充资料或关闭外发。</p>';
 }
 function selectedResearchStepIds() {
@@ -269,7 +269,7 @@ async function previewExternalMaterials() {
   if (!question) return alert('请先填写研究问题');
   const node = $('#externalManifest'); node.hidden = false; node.textContent = '正在生成拟外发材料清单…';
   try {
-    const payload = {question, case_id: caseId() || null};
+    const payload = {question, case_id: caseId() || null, external_allowed: $('#externalAllowed').checked, external_confirmed: $('#externalConfirmed').checked, web_search: $('#webSearch').checked};
     if (researchPlanQuestion === question && researchPlanMaterials.length) payload.material_ids = selectedResearchMaterialIds();
     const result = await api('/api/research/preview', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
     renderExternalManifest(result.materials || [], question);
@@ -370,7 +370,8 @@ async function search() {
 $('#searchForm').addEventListener('submit', (event) => { event.preventDefault(); search(); });
 $('#lawForm').addEventListener('submit', (event) => { event.preventDefault(); loadLawVersion(); });
 $('#caseImportForm').addEventListener('submit', importCases);
-$('#externalAllowed').addEventListener('change', () => { $('#externalNotice').hidden = !$('#externalAllowed').checked; $('#confirmWrap').hidden = !$('#externalAllowed').checked; externalManifestQuestion = ''; externalManifestMaterials = []; $('#externalManifest').hidden = true; });
+$('#externalAllowed').addEventListener('change', () => { $('#externalNotice').hidden = !$('#externalAllowed').checked; $('#confirmWrap').hidden = !$('#externalAllowed').checked; if (!$('#externalAllowed').checked) $('#webSearch').checked = false; externalManifestQuestion = ''; externalManifestMaterials = []; $('#externalManifest').hidden = true; });
+$('#webSearch').addEventListener('change', () => { externalManifestQuestion = ''; externalManifestMaterials = []; $('#externalManifest').hidden = true; });
 $('#previewExternal').addEventListener('click', previewExternalMaterials);
 $('#question').addEventListener('input', () => { externalManifestQuestion = ''; externalManifestMaterials = []; $('#externalManifest').hidden = true; researchPlanQuestion = ''; researchPlanSteps = []; researchPlanMaterials = []; $('#researchPlan').hidden = true; });
 $('#previewPlan').addEventListener('click', previewResearchPlan);
@@ -398,7 +399,7 @@ $('#researchForm').addEventListener('submit', async (event) => {
     const lawDate = $('#lawDate').value;
     const lawArticle = $('#lawArticle').value.trim();
     const skillIds = selectedLegalSkillIds();
-    const result = await api('/api/research', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({question, case_id: caseId() || null, ...planPayload, external_allowed: $('#externalAllowed').checked, external_confirmed: $('#externalConfirmed').checked, ...(skillIds.length ? {skill_ids: skillIds} : {}), ...(externalManifestQuestion === question ? {external_material_ids: externalManifestMaterials.map(item => item.passage_id).filter(Boolean)} : {}), ...(lawName && lawDate ? {law_name: lawName, law_date: lawDate, law_article: lawArticle || null} : {})}) });
+    const result = await api('/api/research', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({question, case_id: caseId() || null, ...planPayload, external_allowed: $('#externalAllowed').checked, external_confirmed: $('#externalConfirmed').checked, web_search: $('#webSearch').checked, ...(skillIds.length ? {skill_ids: skillIds} : {}), ...(externalManifestQuestion === question ? {external_material_ids: externalManifestMaterials.map(item => item.passage_id).filter(Boolean)} : {}), ...(lawName && lawDate ? {law_name: lawName, law_date: lawDate, law_article: lawArticle || null} : {})}) });
     showTask(result.task); await loadHistory(); await loadAudit();
   } catch (error) { $('#researchResult').hidden = false; $('#researchResult').innerHTML = `<p class="error-text">${esc(error.message)}</p>`; await loadAudit(); } finally { button.disabled = false; button.textContent = '开始研究'; }
 });
@@ -551,7 +552,7 @@ async function loadAudit() {
     const query = caseId() ? `?case_id=${encodeURIComponent(caseId())}` : '';
     const result = await api('/api/audit' + query);
     const statusLabels = {success: '成功', failed: '失败', blocked: '阻断'};
-    $('#auditLog').innerHTML = result.events?.length ? result.events.map(event => `<article class="card-row"><strong>外部模型调用 · ${esc(statusLabels[event.status] || event.status)}</strong><small>${esc(event.created_at)} · 任务 ${esc(event.task_id || '未关联')} · ${esc(event.provider || '未命名供应商')} · ${esc(event.model || '未注明模型')}</small><p>材料 ${esc(event.material_count)} 条 · 耗时 ${esc(event.duration_ms)} ms${event.error ? ` · ${esc(event.error)}` : ''}</p></article>`).join('') : '<p class="muted">当前范围没有外发调用记录。</p>';
+    $('#auditLog').innerHTML = result.events?.length ? result.events.map(event => { const label = event.event_type?.includes('web_search') ? '网页检索' : '外部模型调用'; return `<article class="card-row"><strong>${label} · ${esc(statusLabels[event.status] || event.status)}</strong><small>${esc(event.created_at)} · 任务 ${esc(event.task_id || '未关联')} · ${esc(event.provider || '未命名供应商')} · ${esc(event.model || '未注明模型')}</small><p>材料 ${esc(event.material_count)} 条 · 耗时 ${esc(event.duration_ms)} ms${event.error ? ` · ${esc(event.error)}` : ''}</p></article>`; }).join('') : '<p class="muted">当前范围没有外发调用记录。</p>';
   } catch (error) { $('#auditLog').innerHTML = `<p class="error-text">审计日志加载失败：${esc(error.message)}</p>`; }
 }
 $('#refreshAudit').addEventListener('click', loadAudit);

@@ -674,6 +674,12 @@ class BrowserFeatureEndToEndTests(unittest.TestCase):
         self.page.locator('[data-legal-skill][value="deductive-reasoning"]').check()
         expect(self.page.locator("#legalSkillsPreview")).to_contain_text("deductive-reasoning", timeout=8_000)
 
+    def test_browser_web_search_control_is_inside_external_confirmation(self) -> None:
+        self.page.locator("#externalAllowed").check()
+        expect(self.page.locator("#webSearch")).to_be_visible()
+        expect(self.page.locator("#externalConfirmed")).to_be_visible()
+        expect(self.page.locator("#externalNotice")).to_contain_text("DuckDuckGo")
+
     def test_browser_research_flow_and_word_export(self) -> None:
         material = self._write_text_fixture(
             "research-material.txt",

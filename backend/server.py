@@ -24,6 +24,7 @@ try:
     from .answer_guard import build_answer_metadata
     from .law_code_manifest import build_law_code_manifest
     from .legal_skills import LegalSkillCatalog
+    from .web_search import WebSearchError, search_web, stable_result_id
 except ImportError:
     from exporter import ExportError, export_docx
     from model_provider import ModelProvider, ProviderNotConfigured
@@ -34,6 +35,7 @@ except ImportError:
     from answer_guard import build_answer_metadata
     from law_code_manifest import build_law_code_manifest
     from legal_skills import LegalSkillCatalog
+    from web_search import WebSearchError, search_web, stable_result_id
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 VERSION = "0.4.0"
@@ -80,7 +82,7 @@ def _research_answer(question: str, result: dict) -> str:
 
 
 def _external_material_manifest(citations: list[dict], *, case_id: str | None = None,
-                                limit: int = 8) -> list[dict]:
+                                limit: int = 12) -> list[dict]:
     """Return the exact local passages that may be sent to an external model.
 
     The manifest deliberately contains source identity and a short excerpt so
@@ -102,8 +104,24 @@ def _external_material_manifest(citations: list[dict], *, case_id: str | None = 
             "visibility": citation.get("visibility", "public"),
             "case_id": citation.get("case_id"),
             "verification": citation.get("verification") or "待核实：请回读保存的原文版本",
+            "source_type": "web_search" if citation.get("web_search") else "local_material",
         })
     return manifest
+
+
+def _web_citations(results: list[dict]) -> list[dict]:
+    citations = []
+    for index, result in enumerate(results[:8], 1):
+        passage_id = stable_result_id(result)
+        citations.append({
+            "title": result["title"], "text": result["snippet"],
+            "location": f"网页结果 {index}", "source": "DuckDuckGo",
+            "url": result["url"], "document_id": "", "version_id": "",
+            "passage_id": passage_id, "visibility": "external",
+            "verification": "网页摘要待核实：请打开来源页面回读原文",
+            "web_search": True,
+        })
+    return citations
 
 
 def _apply_material_scope(result: dict, data: dict) -> dict:
@@ -133,6 +151,9 @@ def _run_research(app: LocalServer, data: dict) -> tuple[dict, dict]:
     external_confirmed = bool(data.get("external_confirmed", False))
     if external_allowed and not external_confirmed:
         raise ValueError("开启外发前必须确认接收方、用途和材料范围")
+    web_search_requested = bool(data.get("web_search", False))
+    if web_search_requested and not external_allowed:
+        raise ValueError("网页检索必须先开启外部模型")
     case_id = data.get("case_id")
     requested_steps = data.get("steps") if "steps" in data else None
     selected_steps = research_steps(question.strip(), requested_steps)
@@ -149,9 +170,36 @@ def _run_research(app: LocalServer, data: dict) -> tuple[dict, dict]:
         "case_id": h.get("case_id"),
         "verification": h.get("verification") or "待核实：请回读保存的原文版本",
     } for h in result.get("hits", [])]
-    if external_allowed and (result.get("status") != "matched" or not citations):
+    if external_allowed and (result.get("status") != "matched" or not citations) and not web_search_requested:
         raise ValueError("没有可靠的本地命中材料，已阻止外发。请补充资料或关闭外部模型")
     external_materials = _external_material_manifest(citations, case_id=case_id) if external_allowed else []
+    web_search_meta = {
+        "requested": web_search_requested, "provider": "DuckDuckGo",
+        "status": "not_requested", "result_count": 0,
+    }
+    web_citations: list[dict] = []
+    if external_allowed and web_search_requested:
+        started = time.perf_counter()
+        try:
+            web_results = search_web(data.get("web_search_query") or question)
+            web_citations = _web_citations(web_results)
+            external_materials = _external_material_manifest(citations + web_citations, case_id=case_id)
+            web_search_meta.update({"status": "success" if web_results else "empty", "result_count": len(web_results)})
+            app.storage.record_audit_event(
+                event_type="external_web_search", provider="DuckDuckGo", model="html-search",
+                status="success" if web_results else "empty", duration_ms=int((time.perf_counter() - started) * 1000),
+                material_count=len(web_results),
+            )
+        except WebSearchError as error:
+            web_search_meta.update({"status": "failed", "error": str(error)})
+            app.storage.record_audit_event(
+                event_type="external_web_search", provider="DuckDuckGo", model="html-search",
+                status="failed", duration_ms=int((time.perf_counter() - started) * 1000),
+                material_count=0, error=str(error),
+            )
+            raise
+    if external_allowed and not external_materials:
+        raise ValueError("没有可靠的本地或网页命中材料，已阻止外发")
     preview_ids = data.get("external_material_ids")
     if external_allowed and isinstance(preview_ids, list):
         actual_ids = [item.get("passage_id") for item in external_materials]
@@ -173,11 +221,15 @@ def _run_research(app: LocalServer, data: dict) -> tuple[dict, dict]:
     local_answer = answer
     answer_meta = build_answer_metadata(
         question=question.strip(), answer=local_answer, citations=citations,
-        external_materials=[], local_answer=local_answer,
+        external_materials=external_materials, local_answer=local_answer,
     )
     answer_meta["legal_skills"] = selected_skill_meta
+    answer_meta["web_search"] = web_search_meta
     if external_allowed and external_confirmed:
-        context = "\n".join(item["excerpt"] for item in external_materials)
+        context = "\n\n".join(
+            f"[{index}] {item.get('title', '未命名材料')}（{item.get('location', '位置待补')}）\n{item.get('excerpt', '')}"
+            for index, item in enumerate(external_materials, 1)
+        )
         call_started = time.perf_counter()
         provider_status = app.provider.status()
         try:
@@ -202,6 +254,7 @@ def _run_research(app: LocalServer, data: dict) -> tuple[dict, dict]:
                 model_call_status="success",
             )
             answer_meta["legal_skills"] = selected_skill_meta
+            answer_meta["web_search"] = web_search_meta
             if answer_meta.get("guard_status") == "blocked":
                 missing = answer_meta.get("missing_data") or ["external facts require verification"]
                 answer = "Unable to verify key facts. Please supplement or verify: " + "; ".join(str(item) for item in missing)
@@ -227,6 +280,7 @@ def _run_research(app: LocalServer, data: dict) -> tuple[dict, dict]:
                 model_call_status="failed",
             )
             failure_meta["legal_skills"] = selected_skill_meta
+            failure_meta["web_search"] = web_search_meta
             app.storage.finish_task(
                 task["id"], answer="", citations=citations, status="blocked", error=str(error),
                 steps=steps, external_materials=external_materials, answer_meta=failure_meta,
@@ -405,7 +459,7 @@ class ApiHandler(BaseHTTPRequestHandler):
                                  "law_code": build_law_code_manifest(),
                                  "provider": {**self.app.provider.status(), "provider_id": self.app.active_provider_id},
                                  "api_version": VERSION,
-                                 "features": ["import", "search", "case_isolation", "research_tasks", "research_flow_s00_s09", "writing_cards", "backup_restore", "official_historical_sources", "case_import", "scholar_mode", "docx_export", "export_records", "original_file_storage", "external_material_manifest", "soft_delete", "backup_integrity", "law_code_manifest", "legal_skills"]})
+                                 "features": ["import", "search", "case_isolation", "research_tasks", "research_flow_s00_s09", "writing_cards", "backup_restore", "official_historical_sources", "case_import", "scholar_mode", "docx_export", "export_records", "original_file_storage", "external_material_manifest", "soft_delete", "backup_integrity", "law_code_manifest", "legal_skills", "web_search"]})
                 return
             if route == "/api/law-code/manifest":
                 self._json(200, {"ok": True, "manifest": build_law_code_manifest()})
@@ -609,6 +663,11 @@ class ApiHandler(BaseHTTPRequestHandler):
                 question = data.get("question")
                 if not isinstance(question, str) or not question.strip():
                     raise ValueError("question_required")
+                web_search_requested = bool(data.get("web_search", False))
+                if web_search_requested and not data.get("external_allowed"):
+                    raise ValueError("网页检索必须先开启外部模型")
+                if web_search_requested and not data.get("external_confirmed"):
+                    raise ValueError("预览网页检索前必须确认允许向 DuckDuckGo 发送问题")
                 case_id = data.get("case_id")
                 preview_steps = research_steps(question.strip(), data.get("steps") if "steps" in data else None)
                 result = _apply_material_scope(
@@ -620,7 +679,30 @@ class ApiHandler(BaseHTTPRequestHandler):
                               "visibility": h.get("visibility"), "case_id": h.get("case_id"),
                               "verification": h.get("verification") or "待核实：请回读保存的原文版本"}
                              for h in result.get("hits", [])]
-                self._json(200, {"ok": True, "materials": _external_material_manifest(citations, case_id=case_id),
+                web_citations = []
+                web_search_meta = {"requested": web_search_requested, "provider": "DuckDuckGo", "status": "not_requested", "result_count": 0}
+                if web_search_requested:
+                    started = time.perf_counter()
+                    try:
+                        web_results = search_web(data.get("web_search_query") or question)
+                        web_citations = _web_citations(web_results)
+                        web_search_meta.update({"status": "success" if web_results else "empty", "result_count": len(web_results)})
+                        self.app.storage.record_audit_event(
+                            event_type="external_web_search_preview", provider="DuckDuckGo", model="html-search",
+                            status="success" if web_results else "empty", duration_ms=int((time.perf_counter() - started) * 1000),
+                            material_count=len(web_results),
+                        )
+                    except WebSearchError as error:
+                        self.app.storage.record_audit_event(
+                            event_type="external_web_search_preview", provider="DuckDuckGo", model="html-search",
+                            status="failed", duration_ms=int((time.perf_counter() - started) * 1000),
+                            material_count=0, error=str(error),
+                        )
+                        raise
+                all_citations = citations + web_citations
+                self._json(200, {"ok": True, "materials": _external_material_manifest(all_citations, case_id=case_id),
+                                 "web_materials": _external_material_manifest(web_citations, case_id=case_id),
+                                 "web_search": web_search_meta,
                                  "steps": preview_steps,
                                  "step_ids": [step["id"] for step in preview_steps if step["status"] != "skipped"],
                                  "case_id": case_id, "query": question.strip()})
@@ -735,6 +817,8 @@ class ApiHandler(BaseHTTPRequestHandler):
             self._json(404, {"ok": False, "error": "not_found"})
         except ProviderNotConfigured as error:
             self._error(error, 503)
+        except WebSearchError as error:
+            self._error(error, 502)
         except (ValueError, TypeError, OSError) as error:
             self._error(error)
 

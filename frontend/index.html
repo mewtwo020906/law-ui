@@ -63,8 +63,8 @@
 
     <section class="card research-card">
       <div class="section-title"><div><h2>研究任务</h2><p>从本案已保存资料开始，系统会记录任务状态和每条引用的回查位置。</p></div><label class="switch-label"><input id="externalAllowed" type="checkbox"> 允许外部模型</label></div>
-      <div id="externalNotice" class="warning" hidden>外发开启后，发送前必须确认接收方、用途和材料范围。默认关闭时只执行本机导入、检索和导出。<button id="previewExternal" type="button" class="secondary">预览拟外发材料</button><div id="externalManifest" class="external-manifest" hidden></div></div>
-      <label class="confirm-label" id="confirmWrap" hidden><input id="externalConfirmed" type="checkbox"> 我已确认本次任务的接收方、用途和拟发送材料范围</label>
+      <div id="externalNotice" class="warning" hidden>外发开启后，发送前必须确认接收方、用途和材料范围。默认关闭时只执行本机导入、检索和导出。<label class="web-search-label"><input id="webSearch" type="checkbox"> 允许 DuckDuckGo 网页检索（问题会发送到搜索服务，摘要会作为待核外部材料）</label><button id="previewExternal" type="button" class="secondary">预览拟外发材料</button><div id="externalManifest" class="external-manifest" hidden></div></div>
+      <label class="confirm-label" id="confirmWrap" hidden><input id="externalConfirmed" type="checkbox"> 我已确认本次任务的接收方、用途、拟发送材料范围，并允许必要的网页检索</label>
       <form id="researchForm"><textarea id="question" rows="3" placeholder="例如：根据本案材料，分析某项行政处理的事实依据和法律适用，形成一版带出处的研究意见。" required></textarea><div class="form-row"><span class="muted">没有可靠命中时会明确提示，不会用近似材料代替。</span><button id="previewPlan" type="button" class="secondary">生成研究计划</button><button type="submit">开始研究</button></div></form>
       <div id="researchPlan" class="research-plan" hidden><div class="plan-head"><strong>研究计划</strong><span class="muted">可取消不需要的步骤，也可缩小本次研究的资料范围。</span></div><div id="planSteps" class="plan-steps"></div><h3>本次资料范围</h3><div id="planMaterials" class="plan-materials"></div></div>
       <div id="researchResult" class="research-result" hidden></div>

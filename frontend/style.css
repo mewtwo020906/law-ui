@@ -208,4 +208,5 @@ footer { color: #75827e; font-size: 13px; margin-top: 24px; }
 .legal-skills-preview { background: #f5f8f7; border-radius: 9px; margin-top: 14px; padding: 12px; }
 .legal-skills-preview p { margin: 6px 0; white-space: pre-wrap; }
 .legal-skills-preview small { color: #71817b; }
+.web-search-label { display: block; margin: 10px 0; }
 @media (max-width: 760px) { .legal-skills-list { grid-template-columns: 1fr; } }

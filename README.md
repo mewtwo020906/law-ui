@@ -130,7 +130,7 @@ python platform/import_law_ai.py --source-dir ..\law_ai --dry-run
 python platform/import_law_ai.py --source-dir ..\law_ai
 ```
 
-导入器保留法律手册的类别、文件名日期和来源标记，重复文件会跳过，版本变化会形成新版本。完整说明见 [law_ai 组合方式](docs/law-ai-integration.md)。
+导入器保留法律手册的类别、文件名日期和来源标记，重复文件会跳过，版本变化会形成新版本。网页检索也已接入研究任务，但只有开启外部模型、勾选 DuckDuckGo 网页检索并完成确认后才会访问搜索服务。完整说明见 [law_ai 组合方式](docs/law-ai-integration.md)。
 
 ## 测试
 
