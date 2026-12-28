@@ -6,7 +6,7 @@
 
 当前开发基线是 `cross-platform-workbench`。本文件只描述这套项目的当前状态，`605工作台` 暂作历史实现、方法参考和旧版试装资料。
 
-本基线只覆盖内置前端和本机 JSON API。案件隔离、引用回查、外发确认和 Word 导出均由工作台后端负责。
+本基线只覆盖内置前端和本机 JSON API。案件隔离、引用回查、外发确认、法律技能库和 Word 导出均由工作台后端负责。
 
 当前版本未达到正式发布条件。现有自动化测试证明了大量本机功能，真实 macOS、真实供应商、WPS、脱敏案件和现场验收仍需补证。
 
@@ -17,17 +17,19 @@
 | 仓库 | `cross-platform-workbench` |
 | 分支 | `main` |
 | 提交 | 本轮最终提交 |
-| 提交说明 | `chore: simplify daily product` |
+| 提交说明 | 法律技能库只读集成 |
 | 提交时间 | 2026-12-28 |
 | 工作区状态 | 干净，跟踪 `origin/main` |
 | Python | 3.12.7 |
 | python-docx | 1.2.0 |
 | PyMuPDF | 1.27.2.3 |
 | 测试命令 | `python -m unittest discover -s tests -q` |
-| 最近测试结果 | 核心回归 92 项全部通过。macOS 原生测试需在目标机器执行 |
+| 最近测试结果 | 核心回归 70 项全部通过，2 项浏览器流程通过。macOS 原生测试需在目标机器执行 |
 | 浏览器证据 | Windows Chrome，Playwright，工作台本地 HTTP 服务 |
 
 当前记录的核心回归覆盖后端、内置前端 API、启动器、打包、迁移、模型协议、WPS OOXML 和存储。macOS 原生 Chrome、WPS 和真实供应商仍需在目标机器补充现场证据。
+
+法律技能库来自 `THUYRan/Legal-Skills-Chinese` 的 38 个未修改中文 `SKILL.md` 文件。工作台以只读目录索引它们，只有用户确认外发后才会把选中技能作为模型方法论上下文发送。上游许可和归属说明保存在 `integrations/legal-skills-chinese/`。
 
 ## 3. 当前架构
 

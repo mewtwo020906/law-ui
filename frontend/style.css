@@ -199,3 +199,13 @@ footer { color: #75827e; font-size: 13px; margin-top: 24px; }
 .law-code-status.ready { background: #eef8f2; border-color: #cfe9d8; color: #176b59; }
 .law-code-status.partial, .law-code-status.missing, .law-code-status.invalid, .law-code-status.unavailable { background: #fff8e7; border-color: #f0dfae; color: #7d621d; }
 .law-code-status.error { background: #fff0e5; border-color: #f0cbb5; color: #8e4b27; }
+
+.legal-skills-card { margin-top: 20px; }
+.legal-skills-list { display: grid; gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 14px; }
+.legal-skill-option { align-items: flex-start; background: #f8fbfa; border: 1px solid #e2ece8; border-radius: 9px; display: flex; gap: 9px; padding: 10px; }
+.legal-skill-option span { display: grid; gap: 4px; }
+.legal-skill-option small { color: #71817b; line-height: 1.45; }
+.legal-skills-preview { background: #f5f8f7; border-radius: 9px; margin-top: 14px; padding: 12px; }
+.legal-skills-preview p { margin: 6px 0; white-space: pre-wrap; }
+.legal-skills-preview small { color: #71817b; }
+@media (max-width: 760px) { .legal-skills-list { grid-template-columns: 1fr; } }

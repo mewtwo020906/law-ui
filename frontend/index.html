@@ -74,6 +74,7 @@
 
     <details class="advanced-tools">
       <summary><span><strong>更多工具</strong><small>写法卡、历史法源、案例、学者资料、迁移和系统设置</small></span><em>展开 / 收起</em></summary>
+    <section class="card legal-skills-card"><div class="section-title"><div><h2>法律技能库</h2><p>从 Legal-Skills-Chinese 选择方法论技能。技能不是法律事实或法源，仅在确认外部模型发送范围后加入模型上下文。</p></div><button id="refreshLegalSkills" type="button" class="ghost">刷新技能</button></div><div id="legalSkillsStatus" class="notice">正在读取技能库…</div><div id="legalSkillsList" class="legal-skills-list"></div><div id="legalSkillsPreview" class="legal-skills-preview"><p class="muted">选择技能后查看触发条件和能力边界。</p></div></section>
     <section class="card writing-card"><div class="section-title"><div><h2>写法卡</h2><p>保存经确认的通用结构、证据组织和论证步骤。卡片不保存私人案件事实。</p></div><button id="refreshCards" type="button" class="ghost">刷新卡片</button></div><form id="cardForm" class="card-form"><input id="cardName" placeholder="卡片名称" required><input id="cardDoc" placeholder="适用文书，例如研究报告"><input id="cardIssues" placeholder="适用争点，用逗号分隔"><textarea id="cardContent" rows="3" placeholder="通用结构和论证说明" required></textarea><input id="cardSteps" placeholder="步骤，用逗号分隔"><input id="cardForbidden" placeholder="禁用情形，用逗号分隔"><input id="cardSource" placeholder="范文或确认来源"><label><input id="cardConfirmed" type="checkbox"> 我已确认此卡片不含私人案件事实</label><button type="submit">保存写法卡</button></form><div id="cards"></div></section>
 
     <div class="grid source-grid">

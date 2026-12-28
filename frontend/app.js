@@ -9,6 +9,7 @@ let researchPlanSteps = [];
 let researchPlanMaterials = [];
 let currentProviderId = '';
 let providerCatalog = [];
+let legalSkillCatalog = [];
 
 async function api(path, options = {}) {
   const response = await fetch(backend + path, { cache: 'no-store', ...options });
@@ -54,6 +55,40 @@ async function loadProviders() {
     }
   } catch (error) {
     $('#providerResult').textContent = '供应商配置加载失败：' + error.message;
+  }
+}
+function selectedLegalSkillIds() {
+  return [...document.querySelectorAll('[data-legal-skill]:checked')].map(node => node.value).filter(Boolean);
+}
+async function previewLegalSkill() {
+  const selected = selectedLegalSkillIds();
+  const node = $('#legalSkillsPreview');
+  if (!selected.length) {
+    node.innerHTML = '<p class="muted">选择技能后查看触发条件和能力边界。</p>';
+    return;
+  }
+  try {
+    const result = await api('/api/legal-skills/' + encodeURIComponent(selected[0]));
+    const skill = result.skill || {};
+    node.innerHTML = `<strong>${esc(skill.name || skill.id)}</strong><p>${esc(skill.description || '未提供触发说明。')}</p><small>已选择 ${selected.length} 项。技能正文只在确认外部模型发送范围后作为方法论上下文使用。</small>`;
+  } catch (error) {
+    node.innerHTML = `<p class="error-text">技能读取失败：${esc(error.message)}</p>`;
+  }
+}
+async function loadLegalSkills() {
+  try {
+    const result = await api('/api/legal-skills');
+    legalSkillCatalog = result.skills || [];
+    $('#legalSkillsStatus').textContent = legalSkillCatalog.length
+      ? `已载入 ${legalSkillCatalog.length} 项技能。来源：Legal-Skills-Chinese`
+      : '未发现技能文件。可设置 LEGAL_SKILLS_DIR 指向上游仓库或 skills 目录。';
+    $('#legalSkillsList').innerHTML = legalSkillCatalog.length
+      ? legalSkillCatalog.map(skill => `<label class="legal-skill-option"><input type="checkbox" data-legal-skill value="${esc(skill.id)}"><span><strong>${esc(skill.name || skill.id)}</strong><small>${esc(skill.description || '')}</small></span></label>`).join('')
+      : '<p class="muted">当前没有可选技能。</p>';
+    document.querySelectorAll('[data-legal-skill]').forEach(node => node.addEventListener('change', previewLegalSkill));
+  } catch (error) {
+    $('#legalSkillsStatus').textContent = '技能库加载失败：' + error.message;
+    $('#legalSkillsList').innerHTML = '';
   }
 }
 async function loadCases() {
@@ -362,7 +397,8 @@ $('#researchForm').addEventListener('submit', async (event) => {
     const lawName = $('#lawName').value.trim();
     const lawDate = $('#lawDate').value;
     const lawArticle = $('#lawArticle').value.trim();
-    const result = await api('/api/research', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({question, case_id: caseId() || null, ...planPayload, external_allowed: $('#externalAllowed').checked, external_confirmed: $('#externalConfirmed').checked, ...(externalManifestQuestion === question ? {external_material_ids: externalManifestMaterials.map(item => item.passage_id).filter(Boolean)} : {}), ...(lawName && lawDate ? {law_name: lawName, law_date: lawDate, law_article: lawArticle || null} : {})}) });
+    const skillIds = selectedLegalSkillIds();
+    const result = await api('/api/research', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({question, case_id: caseId() || null, ...planPayload, external_allowed: $('#externalAllowed').checked, external_confirmed: $('#externalConfirmed').checked, ...(skillIds.length ? {skill_ids: skillIds} : {}), ...(externalManifestQuestion === question ? {external_material_ids: externalManifestMaterials.map(item => item.passage_id).filter(Boolean)} : {}), ...(lawName && lawDate ? {law_name: lawName, law_date: lawDate, law_article: lawArticle || null} : {})}) });
     showTask(result.task); await loadHistory(); await loadAudit();
   } catch (error) { $('#researchResult').hidden = false; $('#researchResult').innerHTML = `<p class="error-text">${esc(error.message)}</p>`; await loadAudit(); } finally { button.disabled = false; button.textContent = '开始研究'; }
 });
@@ -520,6 +556,7 @@ async function loadAudit() {
 }
 $('#refreshAudit').addEventListener('click', loadAudit);
 $('#refreshLawCode').addEventListener('click', loadLawCodeManifest);
+$('#refreshLegalSkills').addEventListener('click', loadLegalSkills);
 $('#refreshCards').addEventListener('click', loadCards);
 $('#cardForm').addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -534,5 +571,5 @@ $('#cardForm').addEventListener('submit', async (event) => {
   } catch (error) { alert(error.message); }
 });
 (async function init() {
-  try { await checkHealth(); await loadProviders(); await loadCases(); await loadDocuments(); await loadCaseRecords(); await loadHistory(); await loadAudit(); await loadCards(); await loadLawCodeManifest(); } catch (error) { setStatus('初始化失败', 'error', error.message); }
+  try { await checkHealth(); await loadProviders(); await loadCases(); await loadDocuments(); await loadCaseRecords(); await loadHistory(); await loadAudit(); await loadCards(); await loadLegalSkills(); await loadLawCodeManifest(); } catch (error) { setStatus('初始化失败', 'error', error.message); }
 })();

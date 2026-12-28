@@ -12,7 +12,7 @@ import platform as host_platform
 from pathlib import Path
 import sys
 import time
-from urllib.parse import parse_qs, quote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 try:
     from .exporter import ExportError, export_docx
@@ -23,6 +23,7 @@ try:
     from .official_sources import OfficialSourceAdapter
     from .answer_guard import build_answer_metadata
     from .law_code_manifest import build_law_code_manifest
+    from .legal_skills import LegalSkillCatalog
 except ImportError:
     from exporter import ExportError, export_docx
     from model_provider import ModelProvider, ProviderNotConfigured
@@ -32,6 +33,7 @@ except ImportError:
     from official_sources import OfficialSourceAdapter
     from answer_guard import build_answer_metadata
     from law_code_manifest import build_law_code_manifest
+    from legal_skills import LegalSkillCatalog
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 VERSION = "0.4.0"
@@ -57,6 +59,7 @@ class LocalServer(ThreadingHTTPServer):
                 self.provider = provider
         self.scholars = ScholarMode(self.storage)
         self.official_sources = OfficialSourceAdapter(self.storage)
+        self.legal_skills = LegalSkillCatalog()
 
     def server_close(self) -> None:
         try:
@@ -133,6 +136,8 @@ def _run_research(app: LocalServer, data: dict) -> tuple[dict, dict]:
     case_id = data.get("case_id")
     requested_steps = data.get("steps") if "steps" in data else None
     selected_steps = research_steps(question.strip(), requested_steps)
+    selected_skills = app.legal_skills.selected(data.get("skill_ids"))
+    selected_skill_meta = [{"id": item["id"], "name": item["name"]} for item in selected_skills]
     result = _apply_material_scope(app.storage.search(question, case_id=case_id, limit=10), data)
     citations = [{
         "title": h["title"], "text": h["text"], "location": h["location"],
@@ -170,13 +175,24 @@ def _run_research(app: LocalServer, data: dict) -> tuple[dict, dict]:
         question=question.strip(), answer=local_answer, citations=citations,
         external_materials=[], local_answer=local_answer,
     )
+    answer_meta["legal_skills"] = selected_skill_meta
     if external_allowed and external_confirmed:
         context = "\n".join(item["excerpt"] for item in external_materials)
         call_started = time.perf_counter()
         provider_status = app.provider.status()
         try:
+            system_content = (
+                "Use only supplied materials. Cite key facts with [1] or [passage_id:xxx]. "
+                "Mark unsupported amounts, dates, case numbers, law versions, and entities as "
+                "pending instead of inventing them. The selected legal skills are methodology "
+                "only. They are not legal authority or factual evidence. Follow their boundaries, "
+                "keep [待检索]/[待查] markers when a source is missing, and state that the result "
+                "requires professional legal review.\n"
+            )
+            if selected_skills:
+                system_content += "\nSelected read-only legal skills:\n" + app.legal_skills.prompt_context(selected_skills)
             answer = app.provider.chat(
-                [{"role": "system", "content": "Use only supplied materials. Cite key facts with [1] or [passage_id:xxx]. Mark unsupported amounts, dates, case numbers, law versions, and entities as pending instead of inventing them."},
+                [{"role": "system", "content": system_content},
                  {"role": "user", "content": f"Question: {question}\nMaterials:\n{context}"}],
                 max_tokens=1600,
             )
@@ -185,6 +201,7 @@ def _run_research(app: LocalServer, data: dict) -> tuple[dict, dict]:
                 external_materials=external_materials, local_answer=local_answer,
                 model_call_status="success",
             )
+            answer_meta["legal_skills"] = selected_skill_meta
             if answer_meta.get("guard_status") == "blocked":
                 missing = answer_meta.get("missing_data") or ["external facts require verification"]
                 answer = "Unable to verify key facts. Please supplement or verify: " + "; ".join(str(item) for item in missing)
@@ -209,6 +226,7 @@ def _run_research(app: LocalServer, data: dict) -> tuple[dict, dict]:
                 external_materials=external_materials, local_answer=local_answer,
                 model_call_status="failed",
             )
+            failure_meta["legal_skills"] = selected_skill_meta
             app.storage.finish_task(
                 task["id"], answer="", citations=citations, status="blocked", error=str(error),
                 steps=steps, external_materials=external_materials, answer_meta=failure_meta,
@@ -367,6 +385,16 @@ class ApiHandler(BaseHTTPRequestHandler):
                 self._json(200, {"ok": True, "providers": providers,
                                  "active_provider_id": self.app.active_provider_id})
                 return
+            if route == "/api/legal-skills":
+                self._json(200, {"ok": True, "source": self.app.legal_skills.source_url,
+                                 "root": str(self.app.legal_skills.root),
+                                 "skills": self.app.legal_skills.list_skills()})
+                return
+            if route.startswith("/api/legal-skills/"):
+                skill_id = unquote(route.removeprefix("/api/legal-skills/")).strip("/")
+                self._json(200, {"ok": True, "source": self.app.legal_skills.source_url,
+                                 "skill": self.app.legal_skills.get_skill(skill_id)})
+                return
             if route == "/api/audit":
                 self._json(200, {"ok": True, "events": self.app.storage.list_audit_events(
                     params.get("case_id", [None])[0], int(params.get("limit", [100])[0]))})
@@ -377,7 +405,7 @@ class ApiHandler(BaseHTTPRequestHandler):
                                  "law_code": build_law_code_manifest(),
                                  "provider": {**self.app.provider.status(), "provider_id": self.app.active_provider_id},
                                  "api_version": VERSION,
-                                 "features": ["import", "search", "case_isolation", "research_tasks", "research_flow_s00_s09", "writing_cards", "backup_restore", "official_historical_sources", "case_import", "scholar_mode", "docx_export", "export_records", "original_file_storage", "external_material_manifest", "soft_delete", "backup_integrity", "law_code_manifest"]})
+                                 "features": ["import", "search", "case_isolation", "research_tasks", "research_flow_s00_s09", "writing_cards", "backup_restore", "official_historical_sources", "case_import", "scholar_mode", "docx_export", "export_records", "original_file_storage", "external_material_manifest", "soft_delete", "backup_integrity", "law_code_manifest", "legal_skills"]})
                 return
             if route == "/api/law-code/manifest":
                 self._json(200, {"ok": True, "manifest": build_law_code_manifest()})

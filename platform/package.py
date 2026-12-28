@@ -23,7 +23,7 @@ STARTERS = {
     "windows": "platform/start_windows.cmd",
     "macos": "platform/start_macos.command",
 }
-INCLUDED_ROOTS = ("backend", "frontend", "platform", "README.md")
+INCLUDED_ROOTS = ("backend", "frontend", "platform", "integrations", "README.md")
 EXCLUDED_PARTS = {
     ".git", ".venv", "__pycache__", ".pytest_cache", "data", "work", "dist",
 }

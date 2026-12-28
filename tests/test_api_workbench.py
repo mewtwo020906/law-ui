@@ -220,6 +220,36 @@ class WorkbenchApiTests(unittest.TestCase):
         self.assertEqual(self.httpd.provider.last_messages, [])
         self.assertEqual(self.httpd.storage.db.execute("SELECT COUNT(*) FROM tasks").fetchone()[0], 0)
 
+    def test_legal_skills_catalog_and_detail_are_read_only(self) -> None:
+        status, _, payload = self.call("GET", "/api/legal-skills")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(payload["skills"]), 38)
+        self.assertTrue(any(item["id"] == "deductive-reasoning" for item in payload["skills"]))
+        status, _, detail = self.call("GET", "/api/legal-skills/deductive-reasoning")
+        self.assertEqual(status, 200)
+        self.assertEqual(detail["skill"]["id"], "deductive-reasoning")
+        self.assertIn("name: deductive-reasoning", detail["skill"]["content"])
+
+    def test_selected_legal_skill_is_injected_only_after_external_confirmation(self) -> None:
+        self.call("POST", "/api/import", {
+            "visibility": "public",
+            "files": [{"filename": "skill-material.txt", "content": "标题：技能材料\n正文：SKILL_CONTEXT_TOKEN。"}],
+        })
+        status, _, payload = self.call("POST", "/api/research", {
+            "question": "SKILL_CONTEXT_TOKEN", "skill_ids": ["deductive-reasoning"],
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["task"]["answer_meta"]["legal_skills"][0]["id"], "deductive-reasoning")
+        self.assertEqual(self.httpd.provider.last_messages, [])
+        status, _, payload = self.call("POST", "/api/research", {
+            "question": "SKILL_CONTEXT_TOKEN", "skill_ids": ["deductive-reasoning"],
+            "external_allowed": True, "external_confirmed": True,
+        })
+        self.assertEqual(status, 200)
+        system_prompt = self.httpd.provider.last_messages[0]["content"]
+        self.assertIn("Selected read-only legal skills", system_prompt)
+        self.assertIn("deductive-reasoning", system_prompt)
+
     def test_provider_api_key_is_not_returned_or_written_to_disk(self) -> None:
         secret = "browser-secret-key-should-stay-memory-only"
         status, _, payload = self.call("POST", "/api/provider", {

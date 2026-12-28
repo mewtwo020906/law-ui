@@ -115,6 +115,12 @@ python backend/cli.py --query "公司法" --case-id case_xxx
 
 模型设置页面使用 OpenAI 兼容的 `/chat/completions`。API 密钥只保存在当前后端进程的内存中，不写入源码、SQLite、日志或 Word。没有配置模型时，本机资料导入、检索、历史和导出仍然可用。外发关闭时，研究接口不会调用模型服务。
 
+## 法律技能库
+
+“更多工具”中提供 Legal-Skills-Chinese 的 38 项中文法律推理技能。先选择本次任务需要的方法论技能，再按需开启外部模型并完成材料发送确认。技能正文只在确认外发后作为模型系统提示上下文使用，不会作为事实材料、法律法源或引用写入研究结果。外发关闭时，技能选择只用于记录本次任务，确定性本机流程保持原样。
+
+技能原文和上游说明保存在 `integrations/legal-skills-chinese/`，适配 API 为 `GET /api/legal-skills` 和 `GET /api/legal-skills/{skill_id}`。技能库遵循上游的中国大陆法域、`[待检索]`/`[待查]` 标记和专业人员复核要求。上游贡献指南声明整体列表和文档采用 CC BY-NC-ND 4.0，使用或再分发前请核对最新许可，不要把 MCP token 或 API key 提交到仓库。
+
 ## 测试
 
 在项目目录运行：
