@@ -23,6 +23,10 @@ STARTERS = {
     "windows": "platform/start_windows.cmd",
     "macos": "platform/start_macos.command",
 }
+OPENWEBUI_STARTERS = {
+    "windows": "platform/start_openwebui_windows.cmd",
+    "macos": "platform/start_openwebui.command",
+}
 INCLUDED_ROOTS = ("backend", "frontend", "platform", "README.md")
 EXCLUDED_PARTS = {
     ".git", ".venv", "__pycache__", ".pytest_cache", "data", "work", "dist",
@@ -61,13 +65,15 @@ def collect_files(target: str) -> list[Path]:
             if _is_safe_source_path(relative):
                 if relative.parent == Path("platform") and relative.name in {
                     "start_windows.cmd", "start_macos.command",
-                } and relative.as_posix() != STARTERS[target]:
+                    "start_openwebui_windows.cmd", "start_openwebui.command",
+                } and relative.as_posix() not in {STARTERS[target], OPENWEBUI_STARTERS[target]}:
                     continue
                 result.add(relative)
 
-    startup = Path(STARTERS[target])
-    if startup not in result:
-        raise FileNotFoundError(f"required startup script is missing: {startup}")
+    for starter in (STARTERS[target], OPENWEBUI_STARTERS[target]):
+        startup = Path(starter)
+        if startup not in result:
+            raise FileNotFoundError(f"required startup script is missing: {startup}")
     return sorted(result, key=lambda path: path.as_posix())
 
 

@@ -145,7 +145,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check", action="store_true", help="启动并检查两个服务，然后退出")
     parser.add_argument("--provider-base-url", help="外部模型服务的 OpenAI 兼容 API 根地址")
     parser.add_argument("--provider-model", help="外部模型服务中的模型名")
-    parser.add_argument("--data-dir", help="资料库、原件和导出文件的统一目录")
+    parser.add_argument(
+        "--data-dir",
+        default=os.environ.get("WORKBENCH_DATA_DIR") or None,
+        help="资料库、原件和导出文件的统一目录（也可由 WORKBENCH_DATA_DIR 提供）",
+    )
     args = parser.parse_args(argv)
     if not BACKEND.is_file() or not FRONTEND.is_dir():
         print("外层项目不完整，需要 backend/server.py 和 frontend/。", file=sys.stderr)

@@ -54,8 +54,13 @@ class PortableBundleTests(unittest.TestCase):
                     self.assertIn("package-manifest.json", names)
                     self.assertIn("platform/launch.py", names)
                     self.assertIn(package_builder.STARTERS[target], names)
+                    self.assertIn(package_builder.OPENWEBUI_STARTERS[target], names)
                     self.assertNotIn(
                         "platform/start_macos.command" if target == "windows" else "platform/start_windows.cmd",
+                        names,
+                    )
+                    self.assertNotIn(
+                        "platform/start_openwebui.command" if target == "windows" else "platform/start_openwebui_windows.cmd",
                         names,
                     )
                     if target == "macos":
@@ -197,7 +202,27 @@ class PortableBundleTests(unittest.TestCase):
         script = (ROOT / "platform" / "start_macos.command").read_text(encoding="utf-8")
         self.assertTrue(script.startswith("#!/bin/sh\n"))
         self.assertIn('cd -P "$(dirname "$0")/.."', script)
+        self.assertIn('WORKBENCH_DATA_DIR="${HOME}/Library/Application Support/LawWorkbench/data"', script)
         self.assertIn('exec python3 platform/launch.py "$@"', script)
+
+    def test_start_scripts_have_user_data_defaults(self) -> None:
+        windows = (ROOT / "platform" / "start_windows.cmd").read_text(encoding="utf-8")
+        macos = (ROOT / "platform" / "start_macos.command").read_text(encoding="utf-8")
+        self.assertIn("%LOCALAPPDATA%\\LawWorkbench\\data", windows)
+        self.assertIn("WORKBENCH_DATA_DIR", windows)
+        self.assertIn("WORKBENCH_DATA_DIR", macos)
+
+    def test_windows_wrappers_validate_python_before_launching(self) -> None:
+        for name in ("start_windows.cmd", "start_openwebui_windows.cmd"):
+            script = (ROOT / "platform" / name).read_text(encoding="utf-8")
+            self.assertNotIn("where python", script.lower())
+            self.assertIn("python --version", script)
+            self.assertIn("py -3.12 --version", script)
+
+    def test_launcher_accepts_workbench_data_dir_default(self) -> None:
+        launch_path = ROOT / "platform" / "launch.py"
+        source = launch_path.read_text(encoding="utf-8")
+        self.assertIn('default=os.environ.get("WORKBENCH_DATA_DIR") or None', source)
 
     @staticmethod
     def _free_port_pair() -> tuple[int, int]:

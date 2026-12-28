@@ -29,7 +29,7 @@ Pipe 需要 Open WebUI Functions 可安装 `httpx` 和 `pydantic`。脚本顶部
    Docker 启动参数示例：
 
    ```powershell
-   docker run --name open-webui `
+   docker run --name law-workbench-openwebui `
      -p 3000:8080 `
      -e WORKBENCH_OPENWEBUI_TOKEN="$env:WORKBENCH_OPENWEBUI_TOKEN" `
      -e WORKBENCH_BRIDGE_ROOT="http://host.docker.internal:8765" `
@@ -37,15 +37,28 @@ Pipe 需要 Open WebUI Functions 可安装 `httpx` 和 `pydantic`。脚本顶部
      ghcr.io/open-webui/open-webui:main
    ```
 
+   如果已经有按旧示例创建的 `open-webui` 容器，无需重建容器。启动时使用 `--container-name open-webui` 即可复用它。
+
 5. 选择 `法律研究工作台`，先在 `CASE_ID` 控件固定案件，再开始新会话。回答末尾会显示来源段落，案件 ID、引用和流式响应会由工作台后端校验。
 
 Pipe 更新后必须在 Open WebUI 的 Functions 页面重新保存。Open WebUI 会把函数源码持久化到自己的数据库，直接修改工作区文件不会自动更新已保存的函数。
+
+## 日常一键启动
+
+首次完成上面的容器和 Pipe 配置后，日常不需要再手动输入端口或令牌。
+
+- Windows 双击 `platform/start_openwebui_windows.cmd`
+- macOS 双击 `platform/start_openwebui.command`
+
+这两个入口会检查 Docker 引擎，启动或复用 `law-workbench-openwebui` 容器，从容器环境读取工作台令牌，启动本地工作台，然后打开 Open WebUI。脚本不会删除容器、数据卷或资料。容器使用其他名称时，可以在命令行增加 `--container-name <名称>`。
 
 ## 本机启动
 
 ```powershell
 python platform/launch.py --data-dir data/openwebui --no-browser
 ```
+
+工作台本身也可以直接双击 `platform/start_windows.cmd` 或 `platform/start_macos.command` 一键启动。Open WebUI 容器仍按上面的 Docker 命令单独启动，脚本不会自动创建、停止或删除任何容器，也不会覆盖显式传入的 `--data-dir`。
 
 在 Open WebUI 中打开 Settings、Functions，创建一个 Pipe Function，粘贴本目录下的 `openwebui_law_workbench_pipe.py` 并启用。模型选择器中会出现 `法律研究工作台`。
 

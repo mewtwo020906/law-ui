@@ -4,7 +4,12 @@
 
 ## 启动
 
-Windows PowerShell：
+最简单的方式是双击对应脚本。脚本会从自身所在目录启动前后端并打开浏览器，运行资料默认保存到用户资料目录，不会写入源码包：
+
+- Windows 双击 `platform/start_windows.cmd`，默认目录为 `%LOCALAPPDATA%\LawWorkbench\data`
+- macOS 双击 `platform/start_macos.command`，默认目录为 `~/Library/Application Support/LawWorkbench/data`
+
+命令行启动仍然可用。Windows PowerShell：
 
 ```powershell
 python platform/launch.py
@@ -22,7 +27,9 @@ python3 platform/launch.py
 python platform/launch.py --check --no-browser
 ```
 
-启动器会从自身所在目录定位项目，因此可以在任意工作目录执行。需要把资料库、原件和导出文件放到指定位置时，可增加 `--data-dir <目录>`。也可使用 `platform/start_windows.cmd` 或 `platform/start_macos.command`。启动器会分别运行后端和静态前端，并在浏览器打开工作台。
+启动器会从自身所在目录定位项目，因此可以在任意工作目录执行。需要把资料库、原件和导出文件放到指定位置时，可增加 `--data-dir <目录>`。如果使用脚本，也可以预先设置 `WORKBENCH_DATA_DIR`。显式 `--data-dir` 的优先级高于环境变量。启动器会分别运行后端和静态前端，并在浏览器打开工作台。
+
+日常使用 Open WebUI 时，首次完成一次容器和 Pipe 配置后，Windows 直接双击 `platform/start_openwebui_windows.cmd`，macOS 直接双击 `platform/start_openwebui.command`。它会复用名为 `law-workbench-openwebui` 的容器，启动工作台并打开 Open WebUI 页面。普通工作台仍可直接双击 `platform/start_windows.cmd`。
 
 ## 跨平台源码包
 
