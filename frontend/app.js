@@ -365,6 +365,20 @@ async function readFile(file) {
     reader.readAsDataURL(file);
   });
 }
+const IMPORT_BATCH_JSON_LIMIT = 24 * 1024 * 1024;
+function splitImportBatches(files, limit = IMPORT_BATCH_JSON_LIMIT) {
+  const batches = []; let batch = []; let size = 2;
+  for (const file of files) {
+    const estimate = JSON.stringify({filename: file.filename, content_base64: file.content_base64 || ''}).length + 32;
+    if (batch.length && size + estimate > limit) { batches.push(batch); batch = []; size = 2; }
+    batch.push(file); size += estimate;
+  }
+  if (batch.length) batches.push(batch);
+  return batches;
+}
+function mergeImportCounts(target, counts = {}) {
+  for (const key of ['imported', 'versioned', 'duplicate', 'pending', 'failed']) target[key] = (target[key] || 0) + (counts[key] || 0);
+}
 const importStatusLabels = { imported: '新增', versioned: '新版本', duplicate: '重复', pending: '待补', failed: '失败' };
 const importStatusClasses = { imported: 'success', versioned: 'versioned', duplicate: 'duplicate', pending: 'pending', failed: 'failed' };
 function importStatusLabel(status) { return importStatusLabels[status] || status || '未知状态'; }
@@ -411,9 +425,11 @@ $('#importForm').addEventListener('submit', async (event) => {
     const prepared = await Promise.all(files.map(readFile));
     const readFailures = prepared.filter(item => item.status === 'failed');
     const payloadFiles = prepared.filter(item => item.status !== 'failed');
-    let result = { counts: {}, items: [] };
-    if (payloadFiles.length) {
-      result = await api('/api/import', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ files: payloadFiles, case_id: caseId() || null, visibility }) });
+    const result = { counts: {}, items: [] };
+    for (const batch of splitImportBatches(payloadFiles)) {
+      const batchResult = await api('/api/import', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ files: batch, case_id: caseId() || null, visibility }) });
+      mergeImportCounts(result.counts, batchResult.counts);
+      result.items.push(...(batchResult.items || []));
     }
     const counts = {...result.counts};
     counts.failed = (counts.failed || 0) + readFailures.length;

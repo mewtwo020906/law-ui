@@ -18,6 +18,7 @@ import sqlite3
 import threading
 import uuid
 import zipfile
+import xml.etree.ElementTree as ET
 from typing import Any
 
 
@@ -99,6 +100,29 @@ def _plain_metadata(text: str, filename: str) -> tuple[dict[str, str], str]:
     return metadata, body
 
 
+def _extract_docx_paragraphs(raw: bytes) -> list[str]:
+    """Extract basic Word paragraphs without requiring python-docx.
+
+    This intentionally reads only ``word/document.xml`` from the OOXML ZIP.
+    It is enough for ordinary text documents and keeps the macOS launcher
+    usable with a standard Python installation.
+    """
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            xml = archive.read("word/document.xml")
+        root = ET.fromstring(xml)
+    except (KeyError, OSError, ET.ParseError, zipfile.BadZipFile) as exc:
+        raise ValueError("DOCX 文件无法读取，请确认文件未损坏") from exc
+    word_ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    paragraphs: list[str] = []
+    for paragraph in root.iter(word_ns + "p"):
+        text = "".join(node.text or "" for node in paragraph.iter(word_ns + "t")).strip()
+        if text:
+            paragraphs.append(text)
+    return paragraphs
+
+
 def extract_bytes(filename: str, raw: bytes) -> tuple[dict[str, str], str, str]:
     suffix = Path(filename).suffix.lower()
     if suffix in {".txt", ".md", ".markdown", ".wxml", ".wxss", ".wxs", ".js", ".ts",
@@ -109,10 +133,12 @@ def extract_bytes(filename: str, raw: bytes) -> tuple[dict[str, str], str, str]:
     if suffix == ".docx":
         try:
             from docx import Document  # type: ignore
-        except ImportError as exc:
-            raise ValueError("当前 Python 未安装 DOCX 解析依赖") from exc
-        document = Document(__import__("io").BytesIO(raw))
-        paragraphs = [p.text.strip() for p in document.paragraphs if p.text.strip()]
+            document = Document(io.BytesIO(raw))
+            paragraphs = [p.text.strip() for p in document.paragraphs if p.text.strip()]
+        except ImportError:
+            paragraphs = _extract_docx_paragraphs(raw)
+        except Exception as exc:
+            raise ValueError("DOCX 文件无法读取，请确认文件未损坏") from exc
         metadata, body = _plain_metadata("\n".join(paragraphs), filename)
         return metadata, body, "docx"
     if suffix == ".pdf":
@@ -126,7 +152,7 @@ def extract_bytes(filename: str, raw: bytes) -> tuple[dict[str, str], str, str]:
         except Exception:
             try:
                 from pypdf import PdfReader  # type: ignore
-                pages = [(page.extract_text() or "") for page in PdfReader(__import__("io").BytesIO(raw)).pages]
+                pages = [(page.extract_text() or "") for page in PdfReader(io.BytesIO(raw)).pages]
                 text = "\n\n".join(pages)
             except Exception as exc:
                 raise ValueError(PDF_NO_TEXT_ERROR) from exc
@@ -147,6 +173,12 @@ def _terms(query: str) -> list[str]:
             result.extend(word[i:i + 2] for i in range(len(word) - 1))
         result.append(word)
     return list(dict.fromkeys(result))[:80]
+
+
+def _compact_cjk(text: str) -> str:
+    """Remove layout spaces between adjacent CJK characters for matching."""
+
+    return re.sub(r"(?<=[\u3400-\u9fff])\s+(?=[\u3400-\u9fff])", "", text.lower())
 
 
 class Storage:
@@ -817,10 +849,11 @@ class Storage:
         for row in rows:
             text = row["text"]
             normalized = text.lower()
-            matched = [term for term in terms if term in normalized]
+            compact = _compact_cjk(text)
+            matched = [term for term in terms if term in normalized or term in compact]
             if not matched:
                 continue
-            score = len(matched) + (4 if query.lower() in normalized else 0)
+            score = len(matched) + (4 if query.lower() in normalized or _compact_cjk(query) in compact else 0)
             item = dict(row)
             case_record = self.db.execute("SELECT id,case_number,court,judgment_date,body_status,source,url FROM case_records WHERE document_id=?", (row["document_id"],)).fetchone()
             if case_record:

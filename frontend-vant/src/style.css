@@ -14,6 +14,9 @@ body { margin: 0; background: #f7f8fa; color: #323233; font-family: -apple-syste
 .action-row { display: flex; flex-wrap: wrap; gap: 10px; padding: 12px 16px; }
 .action-row .van-button { flex: 1 1 140px; }
 .native-file-input { display: none; }
+.import-section { padding-bottom: 4px; }
+.import-actions .van-button { min-height: 40px; }
+.import-result { margin-top: 12px; }
 .wechat-section { padding-bottom: 4px; }
 .wechat-actions .van-button { min-height: 40px; }
 .wechat-result { margin-top: 12px; }

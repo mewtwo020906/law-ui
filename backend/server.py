@@ -401,7 +401,10 @@ class ApiHandler(BaseHTTPRequestHandler):
         content_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
         self._binary(200, raw, content_type, filename)
 
-    def _body(self, limit: int = 40_000_000) -> dict:
+    # Browser file uploads use base64 inside JSON.  The frontend batches normal
+    # imports, while this ceiling still permits a single larger PDF or DOCX on
+    # a local machine without making the server accept unbounded bodies.
+    def _body(self, limit: int = 120_000_000) -> dict:
         size = int(self.headers.get("Content-Length", "0"))
         if size < 0 or size > limit:
             raise ValueError("request_too_large")

@@ -67,6 +67,7 @@ python3 platform/launch.py --check --no-browser --data-dir "$HOME/LawWorkbenchDa
 
 - SQLite 资料库，公开资料与 `case_id` 私人资料隔离
 - PDF、DOCX、TXT、MD 导入，支持一批文件
+- Vant 页面提供本地文件和文件夹导入入口，大文件自动分批上传，避免浏览器单次 JSON 请求过大
 - Vant 页面支持微信小程序源码 ZIP 或项目文件夹导入，自动识别 `project.config.json`、`app.json` 和页面清单
 - 小程序导入只保存 WXML、WXSS、JS、TS、JSON、CSS 等文本，跳过图片、依赖目录和 `.wxapkg` 编译包并说明原因
 - 导入资料和带原始字节的案例会在 SQLite 同级 `originals` 目录保存原件，数据库保存相对路径、大小和 SHA-256

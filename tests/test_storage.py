@@ -5,10 +5,13 @@ from __future__ import annotations
 import tempfile
 import base64
 import hashlib
+import io
 from pathlib import Path
 import sys
 import threading
 import unittest
+from unittest.mock import patch
+import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,7 +19,7 @@ BACKEND = ROOT / "backend"
 if str(BACKEND) not in sys.path:
     sys.path.insert(0, str(BACKEND))
 
-from storage import Storage  # noqa: E402
+from storage import Storage, extract_bytes  # noqa: E402
 
 
 class StorageTests(unittest.TestCase):
@@ -45,6 +48,15 @@ class StorageTests(unittest.TestCase):
         other = self.store.create_case("乙案")
         self.store.import_payload({"filename": "other.txt", "content": "甲方可以解除合同。"}, case_id=other["id"], visibility="private")
         self.assertEqual(len(self.store.search("解除合同", case_id=self.private["id"])["hits"]), 1)
+
+    def test_search_compacts_spaces_between_cjk_characters(self) -> None:
+        self.store.import_payload({
+            "filename": "word-layout.txt",
+            "content": "标题：Word 资料\n正文：开 题 报 告 中 的 原 文。",
+        })
+        result = self.store.search("开题报告")
+        self.assertEqual(result["status"], "matched")
+        self.assertTrue(result["hits"])
 
     def test_duplicate_source_is_idempotent_and_updates_create_versions(self) -> None:
         item = {"filename": "same.txt", "content": "标题：同一来源\n来源：测试\n正文：第一版"}
@@ -202,6 +214,20 @@ class StorageTests(unittest.TestCase):
         steps = [{"id": "S00", "name": "识别任务和案件边界", "status": "pending", "reason": "按问题调度"}]
         task = self.store.create_task("简单查询", steps=steps)
         self.assertEqual(task["steps"], steps)
+
+    def test_docx_import_has_standard_library_fallback(self) -> None:
+        output = io.BytesIO()
+        document_xml = '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+          <w:body><w:p><w:r><w:t>macOS Word 原文检索测试</w:t></w:r></w:p></w:body>
+        </w:document>'''.encode("utf-8")
+        with zipfile.ZipFile(output, "w") as archive:
+            archive.writestr("word/document.xml", document_xml)
+        with patch.dict(sys.modules, {"docx": None}):
+            metadata, body, file_format = extract_bytes("mac-test.docx", output.getvalue())
+        self.assertEqual(file_format, "docx")
+        self.assertEqual(metadata["title"], "mac-test")
+        self.assertIn("macOS Word 原文检索测试", body)
 
     def test_concurrent_imports_are_serialised(self) -> None:
         failures: list[Exception] = []

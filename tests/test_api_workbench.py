@@ -189,6 +189,20 @@ class WorkbenchApiTests(unittest.TestCase):
         self.assertEqual(results["材料目录/不支持.bin"]["status"], "failed")
         self.assertIn("不支持的文件格式", results["材料目录/不支持.bin"]["reason"])
 
+    def test_large_import_request_is_accepted_and_searchable(self) -> None:
+        filler = "正文：MAC_SEARCH_TOKEN\n" + ("可检索内容。" * 1_400_000)
+        status, _, payload = self.call("POST", "/api/import", {
+            "visibility": "public",
+            "files": [
+                {"filename": "mac-large-a.txt", "content": filler},
+                {"filename": "mac-large-b.txt", "content": filler.replace("MAC_SEARCH_TOKEN", "MAC_SEARCH_TOKEN_B")},
+            ],
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["counts"]["failed"], 0)
+        self.assertEqual(payload["counts"]["imported"], 2)
+        self.assertTrue(self.httpd.storage.search("MAC_SEARCH_TOKEN")["hits"])
+
     def test_task_history_api_filters_by_keyword_and_creation_date(self) -> None:
         case = self.httpd.storage.create_case("HIS01 API\u6848\u4ef6")
         early = self.httpd.storage.create_task("HIS01 API \u65e9\u671f", case_id=case["id"])
