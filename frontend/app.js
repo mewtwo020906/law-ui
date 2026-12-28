@@ -150,12 +150,24 @@ async function loadLegalSkills() {
     $('#legalSkillsList').innerHTML = legalSkillCatalog.length
       ? legalSkillCatalog.map(skill => `<label class="legal-skill-option"><input type="checkbox" data-legal-skill value="${esc(skill.id)}"><span><strong>${esc(skill.name || skill.id)}</strong><small>${esc(skill.description || '')}</small></span></label>`).join('')
       : '<p class="muted">当前没有可选技能。</p>';
+    const selectAllButton = $('#selectAllLegalSkills');
+    if (selectAllButton) selectAllButton.textContent = legalSkillCatalog.length ? `一键全选 ${legalSkillCatalog.length} 项技能` : '一键全选技能';
     document.querySelectorAll('[data-legal-skill]').forEach(node => node.addEventListener('change', previewLegalSkill));
   } catch (error) {
     $('#legalSkillsStatus').textContent = '技能库加载失败：' + error.message;
     $('#legalSkillsList').innerHTML = '';
   }
 }
+function toggleAllLegalSkills() {
+  const checkboxes = [...document.querySelectorAll('[data-legal-skill]')];
+  if (!checkboxes.length) return;
+  const shouldSelect = !checkboxes.every(node => node.checked);
+  checkboxes.forEach(node => { node.checked = shouldSelect; });
+  const button = $('#selectAllLegalSkills');
+  if (button) button.textContent = shouldSelect ? '取消全选技能' : `一键全选 ${legalSkillCatalog.length || checkboxes.length} 项技能`;
+  previewLegalSkill();
+}
+
 async function loadCases() {
   const result = await api('/api/cases');
   const select = $('#caseSelect');
@@ -179,6 +191,7 @@ function lawCodeStatusLabel(status) {
   return ({not_configured: '未配置', missing: '目录不存在', invalid: '目录无效', unavailable: '目录不可用', partial: '部分文件不可读', ready: '已读取'})[status] || status || '未知状态';
 }
 async function loadLawCodeManifest() {
+  if (!$('#lawCodeManifest') || !$('#lawCodeStatus')) return;
   const node = $('#lawCodeManifest');
   const statusNode = $('#lawCodeStatus');
   try {
@@ -507,32 +520,6 @@ async function loadScholarBooks() {
     $('#scholarBooks').innerHTML = result.books?.length ? result.books.map(book => `<label class="scholar-book"><input type="checkbox" value="${esc(book.id)}"><span><strong>${esc(book.title)}</strong><small>${esc(book.edition || '未注明版次')} · ${esc(book.version || '未注明版本')} · ${esc(book.source || book.filename)}</small></span></label>`).join('') : '<p class="muted">该学者还没有已导入著作。</p>';
   } catch (error) { $('#scholarBooks').innerHTML = `<p class="error-text">${esc(error.message)}</p>`; }
 }
-$('#scholarName').addEventListener('change', loadScholarBooks);
-$('#refreshScholarBooks').addEventListener('click', loadScholarBooks);
-$('#scholarImportForm').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const resultNode = $('#scholarImportResult');
-  resultNode.hidden = false; resultNode.textContent = '正在解析著作…';
-  try {
-    const file = await readScholarFile();
-    const payload = { scholar: $('#scholarName').value.trim(), title: $('#scholarTitle').value.trim(), edition: $('#scholarEdition').value.trim(), version: $('#scholarVersion').value.trim(), source: $('#scholarSource').value.trim(), content_kind: $('#scholarKind').value };
-    if (file) { payload.filename = file.filename; payload.content_base64 = file.content_base64; } else { payload.filename = 'scholar.txt'; payload.content = $('#scholarContent').value; }
-    const result = await api('/api/scholars/import', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
-    resultNode.textContent = result.book?.status === 'duplicate' ? '该著作版本已导入，未重复保存。' : `已导入 ${result.book?.title || payload.title}，识别 ${result.book?.passage_count || 0} 段。`;
-    $('#scholarContent').value = ''; $('#scholarFile').value = ''; await loadScholarBooks();
-  } catch (error) { resultNode.textContent = '导入失败：' + error.message; }
-});
-$('#scholarSearchButton').addEventListener('click', async () => {
-  const scholar = $('#scholarName').value.trim();
-  const queryText = $('#scholarQuery').value.trim();
-  const bookIds = [...document.querySelectorAll('#scholarBooks input[type="checkbox"]:checked')].map(node => node.value);
-  if (!scholar || !queryText || !bookIds.length) return alert('请填写学者、问题并至少勾选一本著作');
-  $('#scholarResult').innerHTML = '<p class="muted">检索中…</p>';
-  try {
-    const result = await api('/api/scholars/search', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ scholar, query: queryText, book_ids: bookIds, content_kind: $('#scholarSearchKind').value || null }) });
-    $('#scholarResult').innerHTML = result.hits?.length ? result.hits.map(hit => `<article class="hit"><div class="hit-head"><strong>${esc(hit.title)} · ${esc(hit.content_kind)}</strong><span>${esc(hit.location)} · ${esc(hit.edition || '')} ${esc(hit.version || '')}</span></div><p>${esc(hit.text)}</p><small>${esc(hit.scholar)} · ${esc(hit.source || '')} · ${esc(hit.verification || '待核实')}</small></article>`).join('') : `<p class="warning">${esc(result.reason || '没有找到直接依据')}</p>`;
-  } catch (error) { $('#scholarResult').innerHTML = `<p class="error-text">${esc(error.message)}</p>`; }
-});
 async function downloadBackup() {
   const includePrivate = $('#backupPrivate').checked;
   if (includePrivate && !caseId()) return alert('备份私人资料前请先选择案件');
@@ -578,9 +565,6 @@ async function restoreBackup() {
     await loadDocuments(); await loadCards(); await loadHistory();
   } catch (error) { $('#backupResult').hidden = false; $('#backupResult').textContent = '恢复失败：' + error.message; }
 }
-$('#downloadBackup').addEventListener('click', downloadBackup);
-$('#downloadPackage').addEventListener('click', downloadBackupPackage);
-$('#restoreBackup').addEventListener('click', restoreBackup);
 $('#providerForm').addEventListener('submit', async (event) => {
   event.preventDefault();
   const node = $('#providerResult'); node.textContent = '测试中…';
@@ -631,6 +615,7 @@ async function loadCards() {
   } catch (error) { $('#cards').innerHTML = `<p class="error-text">${esc(error.message)}</p>`; }
 }
 async function loadAudit() {
+  if (!$('#auditLog')) return;
   try {
     const query = caseId() ? `?case_id=${encodeURIComponent(caseId())}` : '';
     const result = await api('/api/audit' + query);
@@ -638,9 +623,8 @@ async function loadAudit() {
     $('#auditLog').innerHTML = result.events?.length ? result.events.map(event => { const label = event.event_type?.includes('web_search') ? '网页检索' : '外部模型调用'; return `<article class="card-row"><strong>${label} · ${esc(statusLabels[event.status] || event.status)}</strong><small>${esc(event.created_at)} · 任务 ${esc(event.task_id || '未关联')} · ${esc(event.provider || '未命名供应商')} · ${esc(event.model || '未注明模型')}</small><p>材料 ${esc(event.material_count)} 条 · 耗时 ${esc(event.duration_ms)} ms${event.error ? ` · ${esc(event.error)}` : ''}</p></article>`; }).join('') : '<p class="muted">当前范围没有外发调用记录。</p>';
   } catch (error) { $('#auditLog').innerHTML = `<p class="error-text">审计日志加载失败：${esc(error.message)}</p>`; }
 }
-$('#refreshAudit').addEventListener('click', loadAudit);
-$('#refreshLawCode').addEventListener('click', loadLawCodeManifest);
 $('#refreshLegalSkills').addEventListener('click', loadLegalSkills);
+$('#selectAllLegalSkills')?.addEventListener('click', toggleAllLegalSkills);
 $('#refreshCards').addEventListener('click', loadCards);
 $('#cardForm').addEventListener('submit', async (event) => {
   event.preventDefault();

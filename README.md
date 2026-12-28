@@ -4,7 +4,7 @@
 
 ## 启动
 
-日常使用只需要一个标准入口。双击对应系统的「启动工作台」脚本，脚本会启动前后端、保持窗口运行，并在终端显示浏览器地址。然后在 Windows 或 macOS 的 Chrome 地址栏输入该地址即可进入同一套 Vant Vue 工作台页面。
+日常使用只需要一个标准入口。双击对应系统的「启动工作台」脚本，脚本会启动前后端、保持窗口运行，并在终端显示浏览器地址。然后在 Windows 或 macOS 的 Chrome 地址栏输入该地址即可进入同一套 Layui 原生工作台页面。
 
 如果只想先观察界面和操作流程，可以运行静态 Demo。它只使用模拟数据，不启动真实后端，不访问模型、网页或本机数据库：
 
@@ -14,9 +14,9 @@ python platform/demo.py
 
 然后打开终端显示的 `http://127.0.0.1:5174/demo.html`。macOS 使用 `python3 platform/demo.py`。关闭时按 `Ctrl+C`。
 
-正式前端也支持演示模式。启动标准工作台后，打开 `http://127.0.0.1:5173/?demo=1`，或在页面内打开「演示模式」。演示模式可以关闭开关返回正式流程。模型设置已经迁移到 Vant 页面，可直接配置、切换并测试 OpenAI 兼容服务。完整的旧版工具和高级功能仍保留在 `http://127.0.0.1:5173/classic.html?backend=...`。
+正式前端也支持演示模式。启动标准工作台后，打开 `http://127.0.0.1:5173/?demo=1`，或在页面内打开「演示模式」。演示模式可以关闭开关返回正式流程。模型设置位于 Layui 工作台的「工具设置」分区，可直接配置、切换并测试 OpenAI 兼容服务。
 
-网页端使用 Vue 3 和 Vant 4 组件库，Vant 依赖已打包到项目内，启动时不需要从 CDN 下载。Vant Weapp 是微信小程序版本，当前浏览器工作台使用对应的 Vant Vue 版本。
+网页端使用 Layui 2.13.0 的原生 HTML、CSS 和 JavaScript 组件，主界面通过官方 CDN 加载 Layui，项目自身保留完整的布局和响应式样式作为基础。Vant 页面仍保留在兼容目录中，但默认入口已经切换为 Layui 工作台。
 
 - Windows 双击 `platform/start_windows.cmd`，默认资料目录为 `%LOCALAPPDATA%\LawWorkbench\data`
 - macOS 双击 `platform/start_macos.command`，默认资料目录为 `~/Library/Application Support/LawWorkbench/data`
@@ -67,8 +67,8 @@ python3 platform/launch.py --check --no-browser --data-dir "$HOME/LawWorkbenchDa
 
 - SQLite 资料库，公开资料与 `case_id` 私人资料隔离
 - PDF、DOCX、TXT、MD 导入，支持一批文件
-- Vant 页面提供本地文件和文件夹导入入口，大文件自动分批上传，避免浏览器单次 JSON 请求过大
-- Vant 页面支持微信小程序源码 ZIP 或项目文件夹导入，自动识别 `project.config.json`、`app.json` 和页面清单
+- Layui 工作台提供本地文件和文件夹导入入口，大文件自动分批上传，避免浏览器单次 JSON 请求过大
+- 工作台采用左侧功能导航和右侧分区工作区，资料导入、检索、研究、历史任务、法律技能和工具设置可以独立切换
 - 小程序导入只保存 WXML、WXSS、JS、TS、JSON、CSS 等文本，跳过图片、依赖目录和 `.wxapkg` 编译包并说明原因
 - 导入资料和带原始字节的案例会在 SQLite 同级 `originals` 目录保存原件，数据库保存相对路径、大小和 SHA-256
 - 历史格式的标题、类别、来源、原链接、发布日期、施行日期元数据
@@ -131,13 +131,13 @@ python backend/cli.py --query "公司法" --case-id case_xxx
 
 ## 模型设置和保密
 
-Vant 页面中的「模型设置」使用 OpenAI 兼容的 `/chat/completions`，可以填写服务名称、API 地址、模型名和 API Key，保存后直接发起连接测试，也可以切换已保存供应商或清除当前密钥。API 密钥只保存在当前后端进程的内存中，不写入源码、SQLite、日志或 Word。没有配置模型时，本机资料导入、检索、历史和导出仍然可用。外发关闭时，研究接口不会调用模型服务。演示模式会禁用真实配置和测试，关闭演示模式后才会连接本机后端。
+Layui 工作台中的「工具设置」使用 OpenAI 兼容的 `/chat/completions`，可以填写服务名称、API 地址、模型名和 API Key，保存后直接发起连接测试，也可以切换已保存供应商或清除当前密钥。API 密钥只保存在当前后端进程的内存中，不写入源码、SQLite、日志或 Word。没有配置模型时，本机资料导入、检索、历史和导出仍然可用。外发关闭时，研究接口不会调用模型服务。演示模式会禁用真实配置和测试，关闭演示模式后才会连接本机后端。
 
 ## 法律技能库
 
-Vant 页面内置 Legal-Skills-Chinese 中最适合日常研究的 8 项高价值技能，覆盖事实整理、争点识别、证据审查、证据论证链、法源效力核查、法律解释、风险排序和多文档综合。可在「法律技能」页签多选，并点击「方法」查看适用方式和验收要点。选中的技能会随 `skill_ids` 进入研究请求，生成研究计划时会形成对应的 K01、K02 等方法步骤。
+Layui 工作台的「法律技能」分区读取 Legal-Skills-Chinese 的 38 项技能，支持一键全选或逐项选择。选中的技能会随 `skill_ids` 进入研究请求，生成研究计划时会形成对应的 K01、K02 等方法步骤。
 
-后端仍保留上游目录的 38 项只读技能和 `GET /api/legal-skills`、`GET /api/legal-skills/{skill_id}` 接口。技能正文只在确认外发后作为模型系统提示上下文使用，不会作为事实材料、法律法源或引用写入研究结果。外发关闭时，技能选择只用于记录本次任务，确定性本机流程保持原样。
+后端提供上游目录的 38 项只读技能和 `GET /api/legal-skills`、`GET /api/legal-skills/{skill_id}` 接口。技能正文只在确认外发后作为模型系统提示上下文使用，不会作为事实材料、法律法源或引用写入研究结果。外发关闭时，技能选择只用于记录本次任务，确定性本机流程保持原样。
 
 技能原文和上游说明保存在 `integrations/legal-skills-chinese/`，适配 API 为 `GET /api/legal-skills` 和 `GET /api/legal-skills/{skill_id}`。技能库遵循上游的中国大陆法域、`[待检索]`/`[待查]` 标记和专业人员复核要求。上游贡献指南声明整体列表和文档采用 CC BY-NC-ND 4.0，使用或再分发前请核对最新许可，不要把 MCP token 或 API key 提交到仓库。
 

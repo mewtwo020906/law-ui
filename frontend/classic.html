@@ -1,134 +1,99 @@
-<!doctype html>
+<!DOCTYPE html>
+
 <html lang="zh-CN">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>法律研究工作台</title>
-  <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="demo.css">
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>法律研究工作台</title>
+<link href="https://unpkg.com/layui@2.13.0/dist/css/layui.css" rel="stylesheet"/><link href="style.css" rel="stylesheet"/>
+<link href="demo.css" rel="stylesheet"/>
 </head>
 <body>
-  <main class="shell">
-    <div id="formalWorkspace">
-    <header class="topbar">
-      <div class="brand-lockup">
-        <p class="eyebrow">LOCAL LEGAL RESEARCH WORKBENCH</p>
-        <h1>法律研究工作台</h1>
-        <p class="lead">把资料、研究和引用放在同一个案件空间里。先选案件，再导入原文，最后开始研究。</p>
-      </div>
-      <div class="status card compact"><span id="statusDot" class="dot"></span><span id="status">连接中…</span><button id="refresh" class="ghost" type="button">刷新状态</button><button id="demoModeToggle" class="secondary" type="button" aria-pressed="false">进入演示模式</button><small id="statusDetail"></small></div>
-    </header>
-
-    <section class="toolbar card case-bar">
-      <div class="case-bar-main">
-        <span class="eyebrow">WORKSPACE</span>
-        <label>当前案件
+<main class="shell">
+<div class="layui-layout layui-layout-admin workbench-layout" id="formalWorkspace"><div class="layui-header workbench-header"><header class="topbar">
+<div class="brand-lockup">
+<p class="eyebrow">LOCAL LEGAL RESEARCH WORKBENCH</p>
+<h1>法律研究工作台</h1>
+<p class="lead">把资料、研究和引用放在同一个案件空间里。先选案件，再导入原文，最后开始研究。</p>
+</div>
+<div class="status card compact"><span class="dot" id="statusDot"></span><span id="status">连接中…</span><button class="ghost" id="refresh" type="button">刷新状态</button><button aria-pressed="false" class="secondary" id="demoModeToggle" type="button">进入演示模式</button><small id="statusDetail"></small></div>
+</header></div><aside class="layui-side workbench-side"><div class="layui-side-scroll"><div class="workbench-side-brand">法律研究工作台</div><ul class="layui-nav layui-nav-tree" lay-filter="workbench-nav"><li class="layui-nav-item layui-this"><a data-workbench-target="workspace" href="#workspace">工作台</a></li><li class="layui-nav-item"><a data-workbench-target="research" href="#research">资料与研究</a></li><li class="layui-nav-item"><a data-workbench-target="history" href="#history">历史任务</a></li><li class="layui-nav-item"><a data-workbench-target="skills" href="#skills">法律技能</a></li><li class="layui-nav-item"><a data-workbench-target="tools" href="#tools">工具设置</a></li></ul></div></aside><div class="layui-body workbench-body"><div class="workbench-content"><section aria-label="工作台" class="workbench-panel" data-workbench-panel="workspace" id="panel-workspace"><section class="toolbar card case-bar">
+<div class="case-bar-main">
+<span class="eyebrow">WORKSPACE</span>
+<label>当前案件
           <select id="caseSelect"><option value="">公开资料库</option></select>
-        </label>
-        <button id="newCase" type="button" class="secondary">新建案件</button>
-      </div>
-      <span id="scopeHint" class="scope-pill muted">当前只检索公开资料</span>
-    </section>
-
-    <section class="quick-start card" aria-label="使用步骤">
-      <div class="quick-step active"><span>01</span><div><strong>选择案件</strong><small>固定本次研究的资料范围</small></div></div>
-      <div class="quick-step"><span>02</span><div><strong>导入原文</strong><small>支持文件夹和逐文件结果</small></div></div>
-      <div class="quick-step"><span>03</span><div><strong>研究并导出</strong><small>查看引用，下载 Word 草稿</small></div></div>
-    </section>
-
-    <div class="grid">
-      <section class="card">
-        <div class="section-title"><div><h2>导入资料</h2><p>支持 PDF、Word、TXT、MD。重复内容会提示，更新内容保留历史版本。</p></div></div>
-        <form id="importForm">
-          <div class="import-inputs">
-            <label>选择文件
-              <input id="files" type="file" multiple accept=".pdf,.docx,.txt,.md,.markdown">
-            </label>
-            <label>选择文件夹
-              <input id="folderFiles" type="file" webkitdirectory directory multiple>
-            </label>
-          </div>
-          <p id="importSelection" class="muted">尚未选择资料。</p>
-          <div class="form-row"><label>资料范围 <select id="visibility"><option value="public">公开资料</option><option value="private">当前案件私人资料</option></select></label><button type="submit">开始导入</button></div>
-        </form>
-        <div id="importResult" class="notice" hidden></div>
-        <div id="importItems" class="import-items" hidden></div>
-        <div id="documents" class="document-list"></div>
-      </section>
-
-      <section class="card">
-        <div class="section-title"><div><h2>原文检索</h2><p>输入自然语言，结果包含标题、来源、段落位置和保存的原文。</p></div></div>
-        <form id="searchForm" class="inline-form"><input id="searchInput" placeholder="例如：行政处理的事实依据和法律适用" required><button type="submit">检索</button></form>
-        <div id="searchResult" class="results"><p class="muted">尚未检索。</p></div>
-      </section>
-    </div>
-
-    <section class="card research-card">
-      <div class="section-title"><div><h2>研究任务</h2><p>从本案已保存资料开始，系统会记录任务状态和每条引用的回查位置。</p></div><label class="switch-label"><input id="externalAllowed" type="checkbox"> 允许外部模型</label></div>
-      <div id="externalNotice" class="warning" hidden>外发开启后，发送前必须确认接收方、用途和材料范围。默认关闭时只执行本机导入、检索和导出。<label class="web-search-label"><input id="webSearch" type="checkbox"> 允许 DuckDuckGo 网页检索（问题会发送到搜索服务，摘要会作为待核外部材料）</label><button id="previewExternal" type="button" class="secondary">预览拟外发材料</button><div id="externalManifest" class="external-manifest" hidden></div></div>
-      <label class="confirm-label" id="confirmWrap" hidden><input id="externalConfirmed" type="checkbox"> 我已确认本次任务的接收方、用途、拟发送材料范围，并允许必要的网页检索</label>
-      <form id="researchForm"><textarea id="question" rows="3" placeholder="例如：根据本案材料，分析某项行政处理的事实依据和法律适用，形成一版带出处的研究意见。" required></textarea><div class="form-row"><span class="muted">没有可靠命中时会明确提示，不会用近似材料代替。</span><button id="previewPlan" type="button" class="secondary">生成研究计划</button><button type="submit">开始研究</button></div></form>
-      <div id="researchPlan" class="research-plan" hidden><div class="plan-head"><strong>研究计划</strong><span class="muted">可取消不需要的步骤，也可缩小本次研究的资料范围。</span></div><div id="planSteps" class="plan-steps"></div><h3>本次资料范围</h3><div id="planMaterials" class="plan-materials"></div></div>
-      <div id="researchResult" class="research-result" hidden></div>
-    </section>
-
-    <section class="card history-card"><div class="section-title"><div><h2>历史任务</h2><p>已完成结果保存在本机，重开网页后仍可查看。</p></div><button id="refreshHistory" type="button" class="ghost">刷新历史</button></div><form id="historyFilter" class="history-filter" role="search"><input id="historyQuery" type="search" placeholder="按关键词搜索会话" aria-label="按关键词搜索会话"><label>开始日期 <input id="historyFrom" type="date"></label><label>结束日期 <input id="historyTo" type="date"></label><button id="applyHistoryFilter" type="submit" class="secondary">筛选</button><button id="clearHistoryFilter" type="button" class="ghost">清除</button></form><div id="history"></div></section>
-
-    <details class="advanced-tools">
-      <summary><span><strong>更多工具</strong><small>写法卡、历史法源、案例、学者资料、迁移和系统设置</small></span><em>展开 / 收起</em></summary>
-    <section class="card legal-skills-card"><div class="section-title"><div><h2>法律技能库</h2><p>从 Legal-Skills-Chinese 选择方法论技能。技能不是法律事实或法源，仅在确认外部模型发送范围后加入模型上下文。</p></div><button id="refreshLegalSkills" type="button" class="ghost">刷新技能</button></div><div id="legalSkillsStatus" class="notice">正在读取技能库…</div><div id="legalSkillsList" class="legal-skills-list"></div><div id="legalSkillsPreview" class="legal-skills-preview"><p class="muted">选择技能后查看触发条件和能力边界。</p></div></section>
-    <section class="card writing-card"><div class="section-title"><div><h2>写法卡</h2><p>保存经确认的通用结构、证据组织和论证步骤。卡片不保存私人案件事实。</p></div><button id="refreshCards" type="button" class="ghost">刷新卡片</button></div><form id="cardForm" class="card-form"><input id="cardName" placeholder="卡片名称" required><input id="cardDoc" placeholder="适用文书，例如研究报告"><input id="cardIssues" placeholder="适用争点，用逗号分隔"><textarea id="cardContent" rows="3" placeholder="通用结构和论证说明" required></textarea><input id="cardSteps" placeholder="步骤，用逗号分隔"><input id="cardForbidden" placeholder="禁用情形，用逗号分隔"><input id="cardSource" placeholder="范文或确认来源"><label><input id="cardConfirmed" type="checkbox"> 我已确认此卡片不含私人案件事实</label><button type="submit">保存写法卡</button></form><div id="cards"></div></section>
-
-    <div class="grid source-grid">
-      <section class="card source-card"><div class="section-title"><div><h2>官方历史法源</h2><p>只使用已核验的全国人大官方来源。缺少指定日期版本时明确提示。</p></div></div><form id="lawForm" class="source-form"><input id="lawName" placeholder="法律名称，例如公司法" required><input id="lawArticle" placeholder="条文，例如第二十八条"><input id="lawDate" type="date" required><button type="submit">查询施行版本</button></form><div id="lawResult" class="results"><p class="muted">尚未查询。</p></div></section>
-      <section class="card source-card"><div class="section-title"><div><h2>案例半自动导入</h2><p>导入公开案例文件或摘要，系统识别案号、法院、日期和正文状态。</p></div></div><form id="caseImportForm"><input id="caseFiles" type="file" multiple accept=".pdf,.docx,.txt,.md,.markdown"><div class="form-row"><label>范围 <select id="caseVisibility"><option value="public">公开案例</option><option value="private">当前案件案例</option></select></label><button type="submit">导入案例</button></div></form><div id="caseImportResult" class="notice" hidden></div><div id="caseRecords" class="document-list"></div></section>
-    </div>
-
-    <section class="card scholar-card">
-      <div class="section-title"><div><h2>限定学者模式</h2><p>先指定学者，再勾选本次允许使用的著作。每条命中保留版本和 PDF 页码，并区分原话、转述与本案推演。</p></div><button id="refreshScholarBooks" type="button" class="ghost">刷新著作</button></div>
-      <form id="scholarImportForm" class="scholar-form">
-        <input id="scholarName" placeholder="学者姓名" required>
-        <input id="scholarTitle" placeholder="著作名称" required>
-        <input id="scholarEdition" placeholder="版次，例如第3版">
-        <input id="scholarVersion" placeholder="版本或年份">
-        <input id="scholarSource" placeholder="来源或出版信息">
-        <input id="scholarFile" type="file" accept=".pdf,.docx,.txt,.md,.markdown">
-        <textarea id="scholarContent" rows="3" placeholder="也可直接粘贴文本，PDF 导入会保留页码"></textarea>
-        <label>文本性质 <select id="scholarKind"><option value="原话">原话</option><option value="转述">转述</option><option value="本案推演">本案推演</option></select></label>
-        <button type="submit">导入选定著作</button>
-      </form>
-      <div id="scholarImportResult" class="notice" hidden></div>
-      <div class="scholar-search">
-        <p class="muted scholar-scope">检索范围使用上方学者和下方已勾选的著作。</p>
-        <label>问题 <input id="scholarQuery" placeholder="检索该学者的观点"></label>
-        <label>内容类型 <select id="scholarSearchKind"><option value="">全部类型</option><option value="原话">原话</option><option value="转述">转述</option><option value="本案推演">本案推演</option></select></label>
-        <div id="scholarBooks" class="scholar-books"><p class="muted">填写学者姓名后刷新著作。</p></div>
-        <button id="scholarSearchButton" type="button">限定检索</button>
-      </div>
-      <div id="scholarResult" class="results"><p class="muted">尚未检索。</p></div>
-    </section>
-
-    <section class="card migration-card"><div class="section-title"><div><h2>备份与恢复</h2><p>备份文件不含模型密钥。公开资料、写法卡、任务和供应商配置模板默认可迁移，私人资料必须主动勾选并选择案件。</p></div></div><div class="migration-actions"><label><input id="backupPrivate" type="checkbox"> 备份当前案件私人资料</label><button id="downloadBackup" type="button">下载备份 JSON</button><button id="downloadPackage" type="button" class="secondary">下载迁移包 ZIP</button><label class="restore-file">选择备份文件 <input id="restoreFile" type="file" accept="application/json,.json,application/zip,.zip"></label><button id="restoreBackup" type="button" class="secondary">恢复备份</button></div><div id="backupResult" class="notice" hidden></div></section>
-
-    <section class="card law-code-card">
-      <div class="section-title"><div><h2>法律代码目录</h2><p>仅显示已配置目录的文件摘要和修改时间。工作台不会修改、复制或返回目录内容。</p></div><button id="refreshLawCode" type="button" class="ghost">刷新清单</button></div>
-      <div id="lawCodeStatus" class="law-code-status" aria-live="polite">正在读取法律代码清单…</div>
-      <div id="lawCodeManifest" class="law-code-manifest"></div>
-    </section>
-
-    <section class="card audit-card"><div class="section-title"><div><h2>外发审计日志</h2><p>只记录外部调用的任务、供应商、模型、状态、耗时和材料数量，不保存完整提示词、案卷正文或 API 密钥。</p></div><button id="refreshAudit" type="button" class="ghost">刷新日志</button></div><div id="auditLog"><p class="muted">尚未发生外发调用。</p></div></section>
-
-    <details class="card settings"><summary>模型设置</summary><p class="muted">密钥只保存在当前进程内，不写入项目文件、日志或导出文档。供应商名称、协议、地址和模型名会保存到本机配置。</p><div class="provider-switch"><label>已保存供应商 <select id="providerSelect"><option value="">新建供应商配置</option></select></label><button id="switchProvider" type="button" class="secondary">切换当前供应商</button></div><form id="providerForm" class="provider-form"><input id="providerName" placeholder="服务名称"><label>协议 <select id="providerProtocol"><option value="openai_compatible">OpenAI 兼容</option></select></label><input id="providerUrl" placeholder="OpenAI 兼容 API 根地址，例如 https://…/v1"><input id="providerModel" placeholder="模型名"><input id="providerKey" type="password" autocomplete="off" placeholder="API 密钥"><div class="provider-actions"><button type="submit">保存并测试</button><button id="clearProviderKey" type="button" class="ghost">清除密钥引用</button><span id="providerResult" class="muted" aria-live="polite"></span></div></form></details>
-    </details>
-    <footer>本工作台只生成供用户或律师复核的研究草稿，不自动作出法律决定或对外发送文件。</footer>
-    </div>
-    <div id="demoModeBar" class="demo-mode-bar card" hidden>
-      <div><strong>演示模式</strong><span>当前使用模拟资料和模拟研究结果，不连接后端或外部服务。</span></div>
-      <button id="exitDemoMode" class="secondary" type="button">返回正式前端</button>
-    </div>
-    <section id="demoWorkspace" class="demo-workspace" hidden aria-label="演示模式"></section>
-  </main>
-  <script src="demo.js"></script>
-  <script src="app.js"></script>
+</label>
+<button class="secondary" id="newCase" type="button">新建案件</button>
+</div>
+<span class="scope-pill muted" id="scopeHint">当前只检索公开资料</span>
+</section><section aria-label="使用步骤" class="quick-start card">
+<div class="quick-step active"><span>01</span><div><strong>选择案件</strong><small>固定本次研究的资料范围</small></div></div>
+<div class="quick-step"><span>02</span><div><strong>导入原文</strong><small>支持文件夹和逐文件结果</small></div></div>
+<div class="quick-step"><span>03</span><div><strong>研究并导出</strong><small>查看引用，下载 Word 草稿</small></div></div>
+</section></section><section aria-label="资料与研究" class="workbench-panel" data-workbench-panel="research" id="panel-research"><div class="grid">
+<section class="card">
+<div class="section-title"><div><h2>导入资料</h2><p>支持 PDF、Word、TXT、MD。重复内容会提示，更新内容保留历史版本。</p></div></div>
+<form id="importForm">
+<div class="import-inputs">
+<label>选择文件
+              <input accept=".pdf,.docx,.txt,.md,.markdown" id="files" multiple="" type="file"/>
+</label>
+<label>选择文件夹
+              <input directory="" id="folderFiles" multiple="" type="file" webkitdirectory=""/>
+</label>
+</div>
+<p class="muted" id="importSelection">尚未选择资料。</p>
+<div class="form-row"><label>资料范围 <select id="visibility"><option value="public">公开资料</option><option value="private">当前案件私人资料</option></select></label><button type="submit">开始导入</button></div>
+</form>
+<div class="notice" hidden="" id="importResult"></div>
+<div class="import-items" hidden="" id="importItems"></div>
+<div class="document-list" id="documents"></div>
+</section>
+<section class="card">
+<div class="section-title"><div><h2>原文检索</h2><p>输入自然语言，结果包含标题、来源、段落位置和保存的原文。</p></div></div>
+<form class="inline-form" id="searchForm"><input id="searchInput" placeholder="例如：行政处理的事实依据和法律适用" required=""/><button type="submit">检索</button></form>
+<div class="results" id="searchResult"><p class="muted">尚未检索。</p></div>
+</section>
+</div><section class="card research-card">
+<div class="section-title"><div><h2>研究任务</h2><p>从本案已保存资料开始，系统会记录任务状态和每条引用的回查位置。</p></div><label class="switch-label"><input id="externalAllowed" type="checkbox"/> 允许外部模型</label></div>
+<div class="warning" hidden="" id="externalNotice">外发开启后，发送前必须确认接收方、用途和材料范围。默认关闭时只执行本机导入、检索和导出。<label class="web-search-label"><input id="webSearch" type="checkbox"/> 允许 DuckDuckGo 网页检索（问题会发送到搜索服务，摘要会作为待核外部材料）</label><button class="secondary" id="previewExternal" type="button">预览拟外发材料</button><div class="external-manifest" hidden="" id="externalManifest"></div></div>
+<label class="confirm-label" hidden="" id="confirmWrap"><input id="externalConfirmed" type="checkbox"/> 我已确认本次任务的接收方、用途、拟发送材料范围，并允许必要的网页检索</label>
+<form id="researchForm"><textarea id="question" placeholder="例如：根据本案材料，分析某项行政处理的事实依据和法律适用，形成一版带出处的研究意见。" required="" rows="3"></textarea><div class="form-row"><span class="muted">没有可靠命中时会明确提示，不会用近似材料代替。</span><button class="secondary" id="previewPlan" type="button">生成研究计划</button><button type="submit">开始研究</button></div></form>
+<div class="research-plan" hidden="" id="researchPlan"><div class="plan-head"><strong>研究计划</strong><span class="muted">可取消不需要的步骤，也可缩小本次研究的资料范围。</span></div><div class="plan-steps" id="planSteps"></div><h3>本次资料范围</h3><div class="plan-materials" id="planMaterials"></div></div>
+<div class="research-result" hidden="" id="researchResult"></div>
+</section></section><section aria-label="历史任务" class="workbench-panel" data-workbench-panel="history" id="panel-history"><section class="card history-card"><div class="section-title"><div><h2>历史任务</h2><p>已完成结果保存在本机，重开网页后仍可查看。</p></div><button class="ghost" id="refreshHistory" type="button">刷新历史</button></div><form class="history-filter" id="historyFilter" role="search"><input aria-label="按关键词搜索会话" id="historyQuery" placeholder="按关键词搜索会话" type="search"/><label>开始日期 <input id="historyFrom" type="date"/></label><label>结束日期 <input id="historyTo" type="date"/></label><button class="secondary" id="applyHistoryFilter" type="submit">筛选</button><button class="ghost" id="clearHistoryFilter" type="button">清除</button></form><div id="history"></div></section></section><section aria-label="法律技能" class="workbench-panel" data-workbench-panel="skills" id="panel-skills"><section class="card legal-skills-card"><div class="section-title"><div><h2>法律技能库</h2><p>从 Legal-Skills-Chinese 选择方法论技能。技能不是法律事实或法源，仅在确认外部模型发送范围后加入模型上下文。</p></div><button class="ghost" id="refreshLegalSkills" type="button">刷新技能</button><button class="layui-btn layui-btn-sm layui-btn-primary" id="selectAllLegalSkills" type="button">一键全选技能</button></div><div class="notice" id="legalSkillsStatus">正在读取技能库…</div><div class="legal-skills-list" id="legalSkillsList"></div><div class="legal-skills-preview" id="legalSkillsPreview"><p class="muted">选择技能后查看触发条件和能力边界。</p></div></section></section><section aria-label="工具设置" class="workbench-panel" data-workbench-panel="tools" id="panel-tools"><details class="advanced-tools">
+<summary><span><strong>更多工具</strong><small>写法卡、历史法源、案例、学者资料、迁移和系统设置</small></span><em>展开 / 收起</em></summary>
+<section class="card writing-card"><div class="section-title"><div><h2>写法卡</h2><p>保存经确认的通用结构、证据组织和论证步骤。卡片不保存私人案件事实。</p></div><button class="ghost" id="refreshCards" type="button">刷新卡片</button></div><form class="card-form" id="cardForm"><input id="cardName" placeholder="卡片名称" required=""/><input id="cardDoc" placeholder="适用文书，例如研究报告"/><input id="cardIssues" placeholder="适用争点，用逗号分隔"/><textarea id="cardContent" placeholder="通用结构和论证说明" required="" rows="3"></textarea><input id="cardSteps" placeholder="步骤，用逗号分隔"/><input id="cardForbidden" placeholder="禁用情形，用逗号分隔"/><input id="cardSource" placeholder="范文或确认来源"/><label><input id="cardConfirmed" type="checkbox"/> 我已确认此卡片不含私人案件事实</label><button type="submit">保存写法卡</button></form><div id="cards"></div></section>
+<div class="grid source-grid">
+<section class="card source-card"><div class="section-title"><div><h2>官方历史法源</h2><p>只使用已核验的全国人大官方来源。缺少指定日期版本时明确提示。</p></div></div><form class="source-form" id="lawForm"><input id="lawName" placeholder="法律名称，例如公司法" required=""/><input id="lawArticle" placeholder="条文，例如第二十八条"/><input id="lawDate" required="" type="date"/><button type="submit">查询施行版本</button></form><div class="results" id="lawResult"><p class="muted">尚未查询。</p></div></section>
+<section class="card source-card"><div class="section-title"><div><h2>案例半自动导入</h2><p>导入公开案例文件或摘要，系统识别案号、法院、日期和正文状态。</p></div></div><form id="caseImportForm"><input accept=".pdf,.docx,.txt,.md,.markdown" id="caseFiles" multiple="" type="file"/><div class="form-row"><label>范围 <select id="caseVisibility"><option value="public">公开案例</option><option value="private">当前案件案例</option></select></label><button type="submit">导入案例</button></div></form><div class="notice" hidden="" id="caseImportResult"></div><div class="document-list" id="caseRecords"></div></section>
+</div>
+<details class="card settings"><summary>模型设置</summary><p class="muted">密钥只保存在当前进程内，不写入项目文件、日志或导出文档。供应商名称、协议、地址和模型名会保存到本机配置。</p><div class="provider-switch"><label>已保存供应商 <select id="providerSelect"><option value="">新建供应商配置</option></select></label><button class="secondary" id="switchProvider" type="button">切换当前供应商</button></div><form class="provider-form" id="providerForm"><input id="providerName" placeholder="服务名称"/><label>协议 <select id="providerProtocol"><option value="openai_compatible">OpenAI 兼容</option></select></label><input id="providerUrl" placeholder="OpenAI 兼容 API 根地址，例如 https://…/v1"/><input id="providerModel" placeholder="模型名"/><input autocomplete="off" id="providerKey" placeholder="API 密钥" type="password"/><div class="provider-actions"><button type="submit">保存并测试</button><button class="ghost" id="clearProviderKey" type="button">清除密钥引用</button><span aria-live="polite" class="muted" id="providerResult"></span></div></form></details>
+</details></section><footer>本工作台只生成供用户或律师复核的研究草稿，不自动作出法律决定或对外发送文件。</footer></div></div></div>
+<div class="demo-mode-bar card" hidden="" id="demoModeBar">
+<div><strong>演示模式</strong><span>当前使用模拟资料和模拟研究结果，不连接后端或外部服务。</span></div>
+<button class="secondary" id="exitDemoMode" type="button">返回正式前端</button>
+</div>
+<section aria-label="演示模式" class="demo-workspace" hidden="" id="demoWorkspace"></section>
+</main>
+<script src="demo.js"></script>
+<script>
+(() => {
+  const links = [...document.querySelectorAll('[data-workbench-target]')];
+  const panels = [...document.querySelectorAll('[data-workbench-panel]')];
+  function showPanel(target) {
+    const active = panels.some(panel => panel.dataset.workbenchPanel === target) ? target : 'workspace';
+    panels.forEach(panel => { panel.hidden = panel.dataset.workbenchPanel !== active; });
+    links.forEach(link => link.parentElement.classList.toggle('layui-this', link.dataset.workbenchTarget === active));
+  }
+  links.forEach(link => link.addEventListener('click', event => {
+    event.preventDefault();
+    const target = link.dataset.workbenchTarget;
+    window.history.replaceState({}, '', `#${target}`);
+    showPanel(target);
+  }));
+  showPanel(window.location.hash.slice(1));
+})();
+</script><script src="https://unpkg.com/layui@2.13.0/dist/layui.js"></script><script src="app.js"></script>
 </body>
 </html>

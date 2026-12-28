@@ -210,3 +210,46 @@ footer { color: #75827e; font-size: 13px; margin-top: 24px; }
 .legal-skills-preview small { color: #71817b; }
 .web-search-label { display: block; margin: 10px 0; }
 @media (max-width: 760px) { .legal-skills-list { grid-template-columns: 1fr; } }
+
+
+/* Layui workbench shell. The result styles above remain shared by the page. */
+.workbench-shell { max-width: none; margin: 0; padding: 0; }
+.workbench-layout { min-height: 100vh; background: #f4f7f6; }
+.workbench-header { height: 132px !important; background: #173c35; color: #fff; }
+.workbench-header .topbar { height: 132px; max-width: none; padding: 22px 30px; box-sizing: border-box; }
+.workbench-header .eyebrow { color: #a8e4d2; }
+.workbench-header .topbar h1 { color: #fff; font-size: clamp(28px, 4vw, 42px); }
+.workbench-header .lead { color: #d5ebe4; margin: 4px 0 0; }
+.workbench-header .status.card { background: rgba(255,255,255,.97); color: #182426; box-shadow: none; }
+.workbench-side { top: 132px !important; width: 220px; background: #102d29; }
+.workbench-side .layui-side-scroll { width: 220px; }
+.workbench-side-brand { color: #d7eee7; font-size: 16px; font-weight: 700; padding: 22px 20px 16px; }
+.workbench-side .layui-nav { background: transparent; width: 220px; }
+.workbench-side .layui-nav-tree .layui-nav-item a { color: #c3dad4; font-size: 15px; padding: 0 24px; }
+.workbench-side .layui-nav-tree .layui-nav-item a:hover,
+.workbench-side .layui-nav-tree .layui-this > a { background: #236458; color: #fff; }
+.workbench-body { top: 132px !important; left: 220px !important; bottom: 0; overflow: auto; }
+.workbench-content { margin: 0 auto; max-width: 1480px; padding: 26px 30px 50px; }
+.workbench-panel[hidden] { display: none !important; }
+.workbench-panel .grid { margin-top: 0; }
+.workbench-panel .research-card,
+.workbench-panel .history-card,
+.workbench-panel .legal-skills-card,
+.workbench-panel .writing-card,
+.workbench-panel .source-grid { margin-top: 20px; }
+.workbench-panel .advanced-tools { margin-top: 0; }
+.workbench-panel .advanced-tools > summary { background: #fff; }
+.workbench-content > footer { padding: 0 4px; }
+.legal-skills-card .section-title { align-items: center; }
+.legal-skills-card .section-title > button { flex: 0 0 auto; }
+@media (max-width: 900px) {
+  .workbench-header { height: auto !important; }
+  .workbench-header .topbar { height: auto; flex-direction: column; padding: 20px; }
+  .workbench-side { position: relative !important; top: auto !important; width: 100%; height: auto; }
+  .workbench-side .layui-side-scroll { width: 100%; height: auto; overflow: visible; }
+  .workbench-side-brand { padding: 14px 20px 8px; }
+  .workbench-side .layui-nav { display: flex; overflow-x: auto; width: 100%; }
+  .workbench-side .layui-nav-tree .layui-nav-item a { padding: 0 16px; white-space: nowrap; }
+  .workbench-body { position: relative !important; top: auto !important; left: auto !important; }
+  .workbench-content { padding: 18px 16px 36px; }
+}
