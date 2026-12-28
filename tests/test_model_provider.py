@@ -21,7 +21,12 @@ from model_provider import ModelProvider, ProviderNotConfigured  # noqa: E402
 class ProviderResponseHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         size = int(self.headers.get("Content-Length", "0"))
-        self.rfile.read(size)
+        raw = self.rfile.read(size)
+        self.server.requests.append({
+            "path": self.path,
+            "headers": dict(self.headers),
+            "payload": json.loads(raw.decode("utf-8")),
+        })
         mode = self.server.mode
         if mode == "timeout":
             time.sleep(self.server.delay)
@@ -56,6 +61,7 @@ class ProviderResponseServer(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", 0), ProviderResponseHandler)
         self.mode = mode
         self.delay = delay
+        self.requests: list[dict] = []
 
 
 class ModelProviderFailureTests(unittest.TestCase):
@@ -98,6 +104,36 @@ class ModelProviderFailureTests(unittest.TestCase):
         provider, error = self.call_provider("invalid_shape")
         self.assertIn("\u65e0\u6cd5\u8bc6\u522b", str(error))
         self.assertIn("\u65e0\u6cd5\u8bc6\u522b", provider.last_error or "")
+
+    def test_openai_compatible_success_is_platform_neutral(self) -> None:
+        """The same OpenAI-compatible request shape is used on Windows/macOS."""
+        server = ProviderResponseServer("success")
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            provider = ModelProvider(
+                # A trailing slash is common when the endpoint is copied from
+                # a provider settings page.  It must not produce a double slash.
+                base_url=f"http://127.0.0.1:{server.server_port}/v1/",
+                model="cross-platform-model", api_key="compatibility-key",
+                name="compatibility-provider",
+            )
+            self.assertTrue(provider.status()["configured"])
+            self.assertEqual(provider.chat([
+                {"role": "system", "content": "保持中文"},
+                {"role": "user", "content": "Windows 与 macOS 使用同一流程"},
+            ]), "ok")
+            self.assertEqual(len(server.requests), 1)
+            request_data = server.requests[0]
+            self.assertEqual(request_data["path"], "/v1/chat/completions")
+            self.assertEqual(request_data["headers"]["Authorization"], "Bearer compatibility-key")
+            self.assertEqual(request_data["payload"]["model"], "cross-platform-model")
+            self.assertFalse(request_data["payload"]["stream"])
+            self.assertEqual(request_data["payload"]["messages"][1]["content"], "Windows 与 macOS 使用同一流程")
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
 
 
 if __name__ == "__main__":

@@ -283,7 +283,7 @@ class PortableBundleTests(unittest.TestCase):
         self.assertIn('WORKBENCH_DATA_DIR="${HOME}/Library/Application Support/LawWorkbench/data"', script)
         self.assertIn('elif [ -x ".venv/bin/python" ]', script)
         self.assertIn("sys.version_info >= (3, 12)", script)
-        self.assertIn('exec "$python_command" platform/launch.py "$@"', script)
+        self.assertIn('exec "$python_command" platform/launch.py --no-browser "$@"', script)
 
     def test_macos_openwebui_command_uses_project_python_and_version_check(self) -> None:
         script = (ROOT / "platform" / "start_openwebui.command").read_text(encoding="utf-8")

@@ -154,29 +154,42 @@ class LauncherSmokeTests(unittest.TestCase):
             # Windows even after the launcher PID has exited. The test owns
             # these ports, so close any remaining listeners before the temp
             # database directory is removed.
-            try:
-                netstat = subprocess.run(
-                    ["netstat", "-ano", "-p", "tcp"],
-                    capture_output=True,
-                    text=True,
-                    timeout=5,
-                ).stdout
-                pids = set()
-                for line in netstat.splitlines():
-                    fields = line.split()
-                    if len(fields) >= 5 and fields[0].upper() == "TCP" and fields[3].upper() == "LISTENING":
-                        local = fields[1].rsplit(":", 1)[-1]
-                        if local.isdigit() and int(local) in ports and fields[4].isdigit():
-                            pids.add(fields[4])
-                for pid in pids:
-                    subprocess.run(
-                        ["taskkill", "/PID", pid, "/T", "/F"],
+            for _ in range(5):
+                try:
+                    netstat = subprocess.run(
+                        ["netstat", "-ano", "-p", "tcp"],
                         capture_output=True,
                         text=True,
                         timeout=5,
-                    )
-            except (OSError, subprocess.TimeoutExpired):
-                pass
+                    ).stdout
+                    pids = set()
+                    for line in netstat.splitlines():
+                        fields = line.split()
+                        if len(fields) >= 5 and fields[0].upper() == "TCP" and fields[3].upper() == "LISTENING":
+                            local = fields[1].rsplit(":", 1)[-1]
+                            if local.isdigit() and int(local) in ports and fields[4].isdigit():
+                                pids.add(fields[4])
+                    if not pids:
+                        break
+                    for pid in pids:
+                        subprocess.run(
+                            ["taskkill", "/PID", pid, "/T", "/F"],
+                            capture_output=True,
+                            text=True,
+                            timeout=5,
+                        )
+                        subprocess.run(
+                            [
+                                "powershell", "-NoProfile", "-NonInteractive", "-Command",
+                                f"Stop-Process -Id {pid} -Force -ErrorAction SilentlyContinue",
+                            ],
+                            capture_output=True,
+                            text=True,
+                            timeout=5,
+                        )
+                    time.sleep(.2)
+                except (OSError, subprocess.TimeoutExpired):
+                    break
 
     def test_check_starts_both_services_and_cleans_processes(self) -> None:
         backend_port, frontend_port = free_port(), free_port()
@@ -187,6 +200,7 @@ class LauncherSmokeTests(unittest.TestCase):
         self.assertTrue(payload["backend"]["ok"])
         self.assertEqual(payload["backend"]["service"], "backend")
         self.assertIn(f"127.0.0.1:{frontend_port}/", payload["frontend"])
+        self.assertIn(f"127.0.0.1:{frontend_port}/", payload["manual_url"])
         self.wait_for_port(backend_port, False)
         self.wait_for_port(frontend_port, False)
 

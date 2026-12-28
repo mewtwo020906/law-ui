@@ -89,6 +89,18 @@ def _frontend_url(frontend_port: int, backend_url: str) -> str:
     return f"http://127.0.0.1:{frontend_port}/?backend={quote(backend_url, safe='')}"
 
 
+def _manual_url(frontend_port: int, backend_port: int, backend_url: str) -> str:
+    """Return the URL a user should type into a browser.
+
+    The normal ports use the short, stable URL because the frontend defaults
+    to the same backend port. Custom backend ports keep the encoded backend
+    query so the page still connects to the right service.
+    """
+    if backend_port == 8765:
+        return f"http://127.0.0.1:{frontend_port}/"
+    return _frontend_url(frontend_port, backend_url)
+
+
 def _get(url: str, timeout: float = 0.5) -> dict:
     with urllib.request.urlopen(url, timeout=timeout) as response:
         return json.loads(response.read().decode("utf-8"))
@@ -126,6 +138,29 @@ def _stop(processes: list[subprocess.Popen]) -> None:
                     )
                 except (OSError, subprocess.TimeoutExpired):
                     process.terminate()
+                finally:
+                    # A restricted Windows account can reject taskkill even
+                    # for a process owned by this launcher.  Keep a direct
+                    # handle fallback so the standard entry never leaves a
+                    # listener behind.
+                    if process.poll() is None:
+                        try:
+                            subprocess.run(
+                                [
+                                    "powershell", "-NoProfile", "-NonInteractive", "-Command",
+                                    f"Stop-Process -Id {process.pid} -Force -ErrorAction SilentlyContinue",
+                                ],
+                                capture_output=True,
+                                text=True,
+                                timeout=5,
+                            )
+                        except (OSError, subprocess.TimeoutExpired):
+                            pass
+                    if process.poll() is None:
+                        try:
+                            process.kill()
+                        except OSError:
+                            pass
             else:
                 process.terminate()
     for process in reversed(processes):
@@ -171,11 +206,20 @@ def main(argv: list[str] | None = None) -> int:
         health = _wait(f"{backend_url}/api/health", processes)
         processes.append(_start_frontend(python, args.frontend_port, environment))
         _wait(f"http://127.0.0.1:{args.frontend_port}/", processes, json_response=False)
-        print(json.dumps({"backend": health, "frontend": frontend_url}, ensure_ascii=False), flush=True)
+        manual_url = _manual_url(args.frontend_port, args.backend_port, backend_url)
+        print(
+            json.dumps(
+                {"backend": health, "frontend": frontend_url, "manual_url": manual_url},
+                ensure_ascii=False,
+            ),
+            flush=True,
+        )
         if args.check:
             return 0
         if not args.no_browser:
             webbrowser.open(frontend_url)
+        else:
+            print(f"浏览器地址：{manual_url}", flush=True)
         print("前后端已启动。按 Ctrl+C 关闭。", flush=True)
         while True:
             for process in processes:

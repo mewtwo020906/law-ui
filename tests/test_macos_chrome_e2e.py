@@ -115,6 +115,17 @@ class MacOSNativeLauncherSmokeTests(unittest.TestCase):
             frontend_port = _free_port()
         script = ROOT / "platform" / "start_macos.command"
         self.assertTrue(script.is_file())
+        evidence_root = _evidence_dir()
+        evidence = {
+            "platform": sys.platform,
+            "python": sys.executable,
+            "launcher": str(script),
+            "backend_port": backend_port,
+            "frontend_port": frontend_port,
+            "returncode": None,
+            "backend_ok": False,
+            "manual_url": None,
+        }
         with tempfile.TemporaryDirectory(prefix="workbench-macos-launcher-") as directory:
             environment = os.environ.copy()
             environment["ZAXI_PYTHON"] = sys.executable
@@ -130,12 +141,24 @@ class MacOSNativeLauncherSmokeTests(unittest.TestCase):
                 errors="replace",
                 timeout=30,
             )
-        self.assertEqual(result.returncode, 0, msg=result.stderr or result.stdout)
-        payload = json.loads(result.stdout.splitlines()[0])
-        self.assertTrue(payload["backend"]["ok"])
-        self.assertIn(f"127.0.0.1:{frontend_port}/", payload["frontend"])
+            evidence["returncode"] = result.returncode
+            evidence["stdout"] = result.stdout
+            evidence["stderr"] = result.stderr
+            self.assertEqual(result.returncode, 0, msg=result.stderr or result.stdout)
+            payload = json.loads(result.stdout.splitlines()[0])
+            evidence["backend_ok"] = bool(payload["backend"]["ok"])
+            evidence["manual_url"] = payload.get("manual_url")
+            self.assertTrue(payload["backend"]["ok"])
+            self.assertIn(f"127.0.0.1:{frontend_port}/", payload["frontend"])
+            self.assertIn(f"127.0.0.1:{frontend_port}/", payload.get("manual_url", ""))
+            self.assertIn("backend=", payload.get("manual_url", ""))
         _wait_for_port(backend_port, False)
         _wait_for_port(frontend_port, False)
+        if evidence_root:
+            (evidence_root / "macos-launcher-check.json").write_text(
+                json.dumps(evidence, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
 
 
 @unittest.skipUnless(

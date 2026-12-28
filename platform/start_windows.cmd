@@ -28,17 +28,17 @@ echo 未找到 Python。请安装 64 位 Python 3.12，或设置 ZAXI_PYTHON。
 exit /b 2
 
 :run_custom
-"%ZAXI_PYTHON%" "platform\launch.py" %*
+"%ZAXI_PYTHON%" "platform\launch.py" --no-browser %*
 exit /b %ERRORLEVEL%
 
 :run_venv
-".venv\Scripts\python.exe" "platform\launch.py" %*
+".venv\Scripts\python.exe" "platform\launch.py" --no-browser %*
 exit /b %ERRORLEVEL%
 
 :run_python
-python "platform\launch.py" %*
+python "platform\launch.py" --no-browser %*
 exit /b %ERRORLEVEL%
 
 :run_py
-py -3.12 "platform\launch.py" %*
+py -3.12 "platform\launch.py" --no-browser %*
 exit /b %ERRORLEVEL%
