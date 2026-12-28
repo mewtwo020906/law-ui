@@ -976,6 +976,7 @@ class BrowserFeatureEndToEndTests(unittest.TestCase):
 
     def test_browser_provider_backup_template_excludes_api_key(self) -> None:
         model_server = self._start_model_server("配置模板连接成功")
+        self.page.locator("details.advanced-tools").first.locator("summary").first.click()
         self.page.locator("details.settings summary").click()
         self.page.locator("#providerName").fill("模板供应商")
         self.page.locator("#providerUrl").fill(self._model_base_url(model_server))
@@ -1005,6 +1006,7 @@ class BrowserFeatureEndToEndTests(unittest.TestCase):
 
     def test_browser_external_model_success_requires_confirmation_and_uses_manifest(self) -> None:
         model_server = self._start_model_server("外部模型成功答复：已基于确认材料形成研究意见。")
+        self.page.locator("details.advanced-tools").first.locator("summary").first.click()
         self.page.locator("details.settings summary").click()
         self.page.locator("#providerName").fill("浏览器成功供应商")
         self.page.locator("#providerUrl").fill(self._model_base_url(model_server))
@@ -1211,6 +1213,7 @@ class BrowserFeatureEndToEndTests(unittest.TestCase):
     def test_browser_multiple_provider_switch_and_metadata_persistence(self) -> None:
         provider_a = self._start_model_server("供应商A连接测试成功")
         provider_b = self._start_model_server("供应商B连接测试成功")
+        self.page.locator("details.advanced-tools").first.locator("summary").first.click()
         self.page.locator("details.settings summary").click()
 
         self.page.locator("#providerName").fill("供应商A")
@@ -1236,6 +1239,7 @@ class BrowserFeatureEndToEndTests(unittest.TestCase):
 
         # A fresh page reload reads the two non-secret profiles from SQLite.
         self.page.reload(wait_until="networkidle")
+        self.page.locator("details.advanced-tools").first.locator("summary").first.click()
         self.page.locator("details.settings summary").click()
         expect(self.page.locator("#providerSelect option")).to_have_count(3, timeout=8_000)
         expect(self.page.locator("#providerSelect")).to_contain_text("供应商A")
@@ -1287,6 +1291,7 @@ class BrowserFeatureEndToEndTests(unittest.TestCase):
             persisted_url = f"http://127.0.0.1:{self.static.server_port}/classic.html?backend={quote(f'http://127.0.0.1:{persisted_backend.server_port}', safe='')}"
             persisted_page.goto(persisted_url, wait_until="networkidle")
             expect(persisted_page.locator("#status")).to_have_text("后端已连接", timeout=8_000)
+            persisted_page.locator("details.advanced-tools").first.locator("summary").first.click()
             persisted_page.locator("details.settings summary").click()
             expect(persisted_page.locator("#providerSelect option")).to_have_count(3, timeout=8_000)
             expect(persisted_page.locator("#providerSelect")).to_contain_text("供应商A")
@@ -1303,6 +1308,7 @@ class BrowserFeatureEndToEndTests(unittest.TestCase):
 
     def test_browser_provider_configuration_and_connection_test(self) -> None:
         model_server = self._start_model_server("连接测试成功")
+        self.page.locator("details.advanced-tools").first.locator("summary").first.click()
         self.page.locator("details.settings summary").click()
         self.page.locator("#providerName").fill("浏览器供应商")
         self.page.locator("#providerUrl").fill(self._model_base_url(model_server))
@@ -1325,6 +1331,7 @@ class BrowserFeatureEndToEndTests(unittest.TestCase):
         connection_text = "".join(chr(code) for code in (0x8fde, 0x63a5, 0x6d4b, 0x8bd5, 0x6210, 0x529f))
         cleared_text = "".join(chr(code) for code in (0x5bc6, 0x94a5, 0x5df2, 0x6e05, 0x9664))
         unconfigured_text = "".join(chr(code) for code in (0x5916, 0x90e8, 0x6a21, 0x578b, 0x672a, 0x914d, 0x7f6e))
+        self.page.locator("details.advanced-tools").first.locator("summary").first.click()
         self.page.locator("details.settings summary").click()
         self.page.locator("#providerName").fill("clear-key-browser-provider")
         self.page.locator("#providerUrl").fill(self._model_base_url(model_server))
@@ -1349,6 +1356,7 @@ class BrowserFeatureEndToEndTests(unittest.TestCase):
 
     def test_browser_restart_requires_key_reentry_before_model_call(self) -> None:
         model_server = self._start_model_server("重启后密钥恢复成功")
+        self.page.locator("details.advanced-tools").first.locator("summary").first.click()
         self.page.locator("details.settings summary").click()
         self.page.locator("#providerName").fill("重启测试供应商")
         self.page.locator("#providerUrl").fill(self._model_base_url(model_server))
@@ -1371,6 +1379,7 @@ class BrowserFeatureEndToEndTests(unittest.TestCase):
             persisted_page.goto(persisted_url, wait_until="networkidle")
             expect(persisted_page.locator("#status")).to_have_text("后端已连接", timeout=8_000)
             expect(persisted_page.locator("#statusDetail")).to_have_text("外部模型未配置", timeout=8_000)
+            persisted_page.locator("details.advanced-tools").first.locator("summary").first.click()
             persisted_page.locator("details.settings summary").click()
             expect(persisted_page.locator("#providerSelect")).to_contain_text("重启测试供应商")
             expect(persisted_page.locator("#providerModel")).to_have_value("restart-model")
@@ -1407,6 +1416,7 @@ class BrowserFeatureEndToEndTests(unittest.TestCase):
             ("额度不足", 429, "insufficient_quota", "外部模型服务额度不足或请求过频"),
             ("地址错误", 404, "invalid_endpoint", "外部模型服务地址错误"),
         )
+        self.page.locator("details.advanced-tools").first.locator("summary").first.click()
         self.page.locator("details.settings summary").click()
         for name, status_code, error_code, expected in cases:
             model_server = self._start_model_server(
