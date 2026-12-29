@@ -10,7 +10,7 @@
     <p>正在打开法律研究工作台…</p>
     <script>
       const query = window.location.search || '';
-      const target = new URLSearchParams(query).get('ui') === 'vant' ? 'vant/index.html' : 'classic.html';
+      const target = 'classic.html';
       window.location.replace(target + query + window.location.hash);
     </script>
     <noscript>请启用 JavaScript 后重新打开。</noscript>

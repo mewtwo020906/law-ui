@@ -565,6 +565,40 @@ async function restoreBackup() {
     await loadDocuments(); await loadCards(); await loadHistory();
   } catch (error) { $('#backupResult').hidden = false; $('#backupResult').textContent = '恢复失败：' + error.message; }
 }
+
+function setWechatImportResult(message, warning = false) {
+  const node = $('#wechatImportResult');
+  if (!node) return;
+  node.hidden = false;
+  node.className = warning ? 'warning' : 'notice';
+  node.textContent = message;
+}
+async function importWechatFiles(fileList) {
+  const files = [...(fileList || [])];
+  if (!files.length) return;
+  const totalSize = files.reduce((sum, file) => sum + (file.size || 0), 0);
+  if (totalSize > 25 * 1024 * 1024) return setWechatImportResult('小程序源码总大小不能超过 25 MB。', true);
+  try {
+    setWechatImportResult('正在解析小程序源码…');
+    const payload = await Promise.all(files.slice(0, 300).map(readFile));
+    const result = await api('/api/wechat-miniprogram/import', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({files: payload, case_id: caseId() || null, visibility: $('#wechatVisibility').value}) });
+    const project = result.project || {};
+    const counts = result.counts || {};
+    const skipped = Array.isArray(result.skipped) ? result.skipped.length : 0;
+    setWechatImportResult(`项目 ${project.name || '未命名'} · AppID ${project.appid || '未提供'} · 新增 ${counts.imported || 0} 份资料 · 跳过 ${skipped} 个文件。`);
+    await loadDocuments();
+    await loadCaseRecords();
+  } catch (error) {
+    setWechatImportResult(`小程序导入失败：${error.message}`, true);
+  } finally {
+    $('#wechatZipInput').value = '';
+    $('#wechatFolderInput').value = '';
+  }
+}
+$('#wechatZipButton').addEventListener('click', () => $('#wechatZipInput').click());
+$('#wechatFolderButton').addEventListener('click', () => $('#wechatFolderInput').click());
+$('#wechatZipInput').addEventListener('change', event => importWechatFiles(event.target.files));
+$('#wechatFolderInput').addEventListener('change', event => importWechatFiles(event.target.files));
 $('#providerForm').addEventListener('submit', async (event) => {
   event.preventDefault();
   const node = $('#providerResult'); node.textContent = '测试中…';

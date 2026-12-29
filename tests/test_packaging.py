@@ -59,10 +59,8 @@ class PortableBundleTests(unittest.TestCase):
                     self.assertIn("frontend/demo.css", names)
                     self.assertIn("frontend/demo.js", names)
                     self.assertIn("frontend/classic.html", names)
-                    self.assertIn("frontend/vant/index.html", names)
-                    self.assertIn("frontend-vant/package.json", names)
+                    self.assertFalse(any(name.startswith(("frontend-vant/", "frontend/vant/")) for name in names))
                     self.assertIn("docs/使用说明.md", names)
-                    self.assertNotIn("frontend-vant/node_modules/vant/package.json", names)
                     self.assertIn("integrations/legal-skills-chinese/skills/deductive-reasoning/SKILL.md", names)
                     self.assertIn(package_builder.STARTERS[target], names)
                     self.assertNotIn(

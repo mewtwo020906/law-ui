@@ -6,7 +6,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class FrontendLayoutTests(unittest.TestCase):
     def test_default_entry_uses_layui_workbench(self):
         html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
-        self.assertIn("get('ui') === 'vant' ? 'vant/index.html' : 'classic.html'", html)
+        self.assertIn("const target = 'classic.html'", html)
 
     def test_layui_workspace_has_left_navigation_and_panels(self):
         html = (ROOT / "frontend" / "classic.html").read_text(encoding="utf-8")
@@ -16,8 +16,12 @@ class FrontendLayoutTests(unittest.TestCase):
             self.assertIn(f'data-workbench-panel="{panel}"', html)
             self.assertIn(f'data-workbench-target="{panel}"', html)
         self.assertIn('id="selectAllLegalSkills"', html)
+        self.assertIn('id="wechatImportSection"', html)
+        self.assertIn('/api/wechat-miniprogram/import', (ROOT / 'frontend' / 'app.js').read_text(encoding='utf-8'))
         for removed in ("scholar-card", "migration-card", "law-code-card", "audit-card"):
             self.assertNotIn(removed, html)
+        css = (ROOT / "frontend" / "style.css").read_text(encoding="utf-8")
+        self.assertIn('.workbench-header { position: relative !important;', css)
 
 if __name__ == "__main__":
     unittest.main()

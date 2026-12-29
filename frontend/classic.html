@@ -5,7 +5,7 @@
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1" name="viewport"/>
 <title>法律研究工作台</title>
-<link href="https://unpkg.com/layui@2.13.0/dist/css/layui.css" rel="stylesheet"/><link href="style.css" rel="stylesheet"/>
+<link href="https://unpkg.com/layui@2.13.0/dist/css/layui.css" rel="stylesheet"/><link href="style.css?v=20261229" rel="stylesheet"/>
 <link href="demo.css" rel="stylesheet"/>
 </head>
 <body>
@@ -54,7 +54,18 @@
 <form class="inline-form" id="searchForm"><input id="searchInput" placeholder="例如：行政处理的事实依据和法律适用" required=""/><button type="submit">检索</button></form>
 <div class="results" id="searchResult"><p class="muted">尚未检索。</p></div>
 </section>
-</div><section class="card research-card">
+</div><section class="card mini-program-card" id="wechatImportSection">
+  <div class="section-title"><div><h2>导入微信小程序</h2><p>仅保存 WXML、WXSS、JS、TS、JSON 等源码文本和项目配置，不执行代码。图片、字体和编译包会跳过并说明原因。</p></div><span class="scope-pill">源码安全解析</span></div>
+  <div class="mini-program-actions">
+    <label>资料范围 <select id="wechatVisibility"><option value="public">公开资料库</option><option value="private">当前案件私人资料</option></select></label>
+    <button class="secondary" id="wechatZipButton" type="button">选择 ZIP 源码包</button>
+    <button class="secondary" id="wechatFolderButton" type="button">选择项目文件夹</button>
+  </div>
+  <input class="native-file-input" id="wechatZipInput" type="file" accept=".zip,.wxapkg" />
+  <input class="native-file-input" id="wechatFolderInput" type="file" webkitdirectory directory multiple />
+  <div class="notice" hidden id="wechatImportResult"></div>
+</section>
+<section class="card research-card">
 <div class="section-title"><div><h2>研究任务</h2><p>从本案已保存资料开始，系统会记录任务状态和每条引用的回查位置。</p></div><label class="switch-label"><input id="externalAllowed" type="checkbox"/> 允许外部模型</label></div>
 <div class="warning" hidden="" id="externalNotice">外发开启后，发送前必须确认接收方、用途和材料范围。默认关闭时只执行本机导入、检索和导出。<label class="web-search-label"><input id="webSearch" type="checkbox"/> 允许 DuckDuckGo 网页检索（问题会发送到搜索服务，摘要会作为待核外部材料）</label><button class="secondary" id="previewExternal" type="button">预览拟外发材料</button><div class="external-manifest" hidden="" id="externalManifest"></div></div>
 <label class="confirm-label" hidden="" id="confirmWrap"><input id="externalConfirmed" type="checkbox"/> 我已确认本次任务的接收方、用途、拟发送材料范围，并允许必要的网页检索</label>

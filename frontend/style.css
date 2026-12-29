@@ -243,8 +243,8 @@ footer { color: #75827e; font-size: 13px; margin-top: 24px; }
 .legal-skills-card .section-title { align-items: center; }
 .legal-skills-card .section-title > button { flex: 0 0 auto; }
 @media (max-width: 900px) {
-  .workbench-header { height: auto !important; }
-  .workbench-header .topbar { height: auto; flex-direction: column; padding: 20px; }
+  .workbench-layout .workbench-header { position: relative !important; top: auto !important; left: auto !important; right: auto !important; height: auto !important; }
+  .workbench-header .topbar { height: auto; min-height: 0; flex-direction: column; padding: 20px; }
   .workbench-side { position: relative !important; top: auto !important; width: 100%; height: auto; }
   .workbench-side .layui-side-scroll { width: 100%; height: auto; overflow: visible; }
   .workbench-side-brand { padding: 14px 20px 8px; }
@@ -252,4 +252,14 @@ footer { color: #75827e; font-size: 13px; margin-top: 24px; }
   .workbench-side .layui-nav-tree .layui-nav-item a { padding: 0 16px; white-space: nowrap; }
   .workbench-body { position: relative !important; top: auto !important; left: auto !important; }
   .workbench-content { padding: 18px 16px 36px; }
+}
+
+
+.mini-program-card { margin-top: 20px; border-color: #c8e1d8; }
+.mini-program-actions { align-items: center; display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px; }
+.mini-program-actions label { align-items: center; display: flex; gap: 8px; color: #52645d; }
+.mini-program-actions button { min-width: 150px; }
+@media (max-width: 760px) {
+  .mini-program-actions { align-items: stretch; flex-direction: column; }
+  .mini-program-actions label, .mini-program-actions button { width: 100%; }
 }

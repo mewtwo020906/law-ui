@@ -16,11 +16,11 @@ python platform/demo.py
 
 正式前端也支持演示模式。启动标准工作台后，打开 `http://127.0.0.1:5173/?demo=1`，或在页面内打开「演示模式」。演示模式可以关闭开关返回正式流程。模型设置位于 Layui 工作台的「工具设置」分区，可直接配置、切换并测试 OpenAI 兼容服务。
 
-网页端使用 Layui 2.13.0 的原生 HTML、CSS 和 JavaScript 组件，主界面通过官方 CDN 加载 Layui，项目自身保留完整的布局和响应式样式作为基础。Vant 页面仍保留在兼容目录中，但默认入口已经切换为 Layui 工作台。
+网页端使用 Layui 2.13.0 的原生 HTML、CSS 和 JavaScript 组件，主界面通过官方 CDN 加载 Layui，项目自身保留完整的布局和响应式样式作为基础。交付包只保留 Layui 工作台这一套浏览器入口。
 
 - Windows 双击 `platform/start_windows.cmd`，默认资料目录为 `%LOCALAPPDATA%\LawWorkbench\data`
 - macOS 双击 `platform/start_macos.command`，默认资料目录为 `~/Library/Application Support/LawWorkbench/data`
-- 两个入口都默认不自动打开浏览器，终端会显示 `http://127.0.0.1:5173/`。使用自定义后端端口时，显示的地址会带上 `backend` 参数
+- 标准入口默认不自动打开浏览器，终端会显示 `http://127.0.0.1:5173/`。使用自定义后端端口时，显示的地址会带上 `backend` 参数
 - 关闭工作台时回到启动窗口按 `Ctrl+C`。macOS Finder 双击 `.command` 时会打开终端窗口，保持该窗口运行即可
 
 命令行启动仍然可用。Windows PowerShell：
@@ -77,11 +77,9 @@ python3 platform/launch.py --check --no-browser --data-dir "$HOME/LawWorkbenchDa
 - 研究任务持久化，记录步骤、状态、引用和失败原因
 - S00–S09 研究流程按问题复杂度调度，简单查询跳过不适用步骤，复杂任务记录 completed、skipped、blocked 和阻塞原因
 - 写法卡 CRUD、适用文书、争点、步骤和禁用情形，首张卡固定加入两条证据与反方审查步骤
-- 备份恢复支持公开资料、历史版本、段落、写法卡、官方法源、限定学者著作和任务记录，私人资料需要显式选择案件范围
-- 官方历史法源适配层按争议日期选择已核验施行版本，明确区分 blocked、missing_law、missing_version、not_configured 和 unavailable
 - 案例半自动导入识别案号、法院、裁判日期、来源和正文状态，摘要或链接记录会保留为待补全文并排除在正文检索之外
-- 限定学者模式只检索用户导入且明确勾选的著作，分开标记原话、转述和本案推演，并保留版本和页码定位
 - 外发开关默认关闭。开启时必须由使用者确认材料范围，模型失败会将任务标为 blocked
+- 当前页面不提供限定学者、备份恢复、法律代码目录和外发审计日志分区
 - 设置页支持清除当前供应商的内存密钥和非敏感引用，清除后需要重新输入
 - 可编辑 Word 草稿导出，引用和待核实状态随结果写入
 - 重开网页后可查看历史任务
@@ -176,25 +174,4 @@ python -m unittest tests.test_macos_chrome_e2e -v
 
 ## 当前边界
 
-这是按需求文档完成的下一阶段开发。官方历史法源当前通过已授权官方接口或已核验记录接入，未授权时不会自动联网，也不会绕过登录或验证码。案例导入是用户提供文件后的半自动识别流程，尚未连接需要授权的人民法院案例库。限定学者模式只使用用户导入并明确勾选的著作，尚未实现模型自动生成的完整学术论证。当前 S00–S09 在本机资料范围内执行确定性步骤，缺少法源或案例时会标为 blocked，不用现行法或近似材料替代。外部模型调用会发送选中的本地命中片段，用户需要在开启外发前完成确认。当前研究结果是带原文引用的草稿，必须由用户或律师复核，不自动作出法律决定或对外发送。
-
-
-## AI-01 to AI-05
-
-The current stage includes an editable research plan and material scope. `POST /api/research/preview` returns `steps`, `step_ids`, and a material manifest. The browser can deselect workflow steps or passages, and the final research request persists the selected scope.
-
-Research results persist `answer_meta` with local material facts, legal sources, external materials, claims, citation status, pending review items, and model call status. The external answer guard checks amounts, dates, case numbers, law versions, and named entities against the question and supplied sources. Unsupported concrete facts block the task and preserve the local citations. Missing citations remain explicitly pending for review.
-
-Coverage includes API tests, direct guard unit tests, and Chrome browser E2E tests for editable plans, material scope, citation metadata, and unsupported external facts.
-
-## AI-06 failure handling
-
-Provider HTTP failures, timeouts, malformed JSON, and invalid chat-completion shapes are classified as blocked model calls. Completed local search steps and citations remain stored in the task. The provider adapter does not retry these calls automatically.
-
-
-## AC-12 law-code manifest
-
-The optional legal-code directory is configured with the `LAW_CODE_DIR` environment variable. `GET /api/law-code/manifest` returns a read-only manifest containing each regular file's relative POSIX path, byte size, UTC modification time, SHA-256 digest, and an aggregate digest. The same manifest is exposed in `GET /api/info`.
-
-The adapter never writes, copies, moves, or caches files in that directory. Symbolic links are skipped, and file contents are never returned. If `LAW_CODE_DIR` is unset, the manifest reports `not_configured` and performs no scan.
-The browser workbench now shows the manifest status, relative file paths, file sizes, UTC modification times, per-file SHA-256 values, and the aggregate digest. A refresh re-reads the directory through the same read-only API. Missing directories, partial reads, and refresh failures are shown as explicit states with the API error detail. After a temporary refresh failure, a later refresh can recover to the ready state. Multiple skipped files report their aggregate count, and a transient partial read can be retried without restarting the workbench. Boundary coverage includes the unconfigured state, invalid file paths, and symlink exclusion.
+限定学者、备份恢复、法律代码目录和外发审计日志的后端能力暂时保留兼容接口，但当前交付包不提供对应前端分区。案例导入是用户提供文件后的半自动识别流程，尚未连接需要授权的人民法院案例库。当前 S00–S09 在本机资料范围内执行确定性步骤，缺少法源或案例时会标为 blocked，不用现行法或近似材料替代。外部模型调用会发送选中的本地命中片段，用户需要在开启外发前完成确认。当前研究结果是带原文引用的草稿，必须由用户或律师复核，不自动作出法律决定或对外发送。
