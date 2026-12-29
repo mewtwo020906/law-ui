@@ -6,7 +6,6 @@
 <meta content="width=device-width, initial-scale=1" name="viewport"/>
 <title>法律研究工作台</title>
 <link href="https://unpkg.com/layui@2.13.0/dist/css/layui.css" rel="stylesheet"/><link href="style.css?v=20261229" rel="stylesheet"/>
-<link href="demo.css" rel="stylesheet"/>
 </head>
 <body>
 <main class="shell">
@@ -16,7 +15,7 @@
 <h1>法律研究工作台</h1>
 <p class="lead">把资料、研究和引用放在同一个案件空间里。先选案件，再导入原文，最后开始研究。</p>
 </div>
-<div class="status card compact"><span class="dot" id="statusDot"></span><span id="status">连接中…</span><button class="ghost" id="refresh" type="button">刷新状态</button><button aria-pressed="false" class="secondary" id="demoModeToggle" type="button">进入演示模式</button><small id="statusDetail"></small></div>
+<div class="status card compact"><span class="dot" id="statusDot"></span><span id="status">连接中…</span><button class="ghost" id="refresh" type="button">刷新状态</button><small id="statusDetail"></small></div>
 </header></div><aside class="layui-side workbench-side"><div class="layui-side-scroll"><div class="workbench-side-brand">法律研究工作台</div><ul class="layui-nav layui-nav-tree" lay-filter="workbench-nav"><li class="layui-nav-item layui-this"><a data-workbench-target="workspace" href="#workspace">工作台</a></li><li class="layui-nav-item"><a data-workbench-target="research" href="#research">资料与研究</a></li><li class="layui-nav-item"><a data-workbench-target="history" href="#history">历史任务</a></li><li class="layui-nav-item"><a data-workbench-target="skills" href="#skills">法律技能</a></li><li class="layui-nav-item"><a data-workbench-target="tools" href="#tools">工具设置</a></li></ul></div></aside><div class="layui-body workbench-body"><div class="workbench-content"><section aria-label="工作台" class="workbench-panel" data-workbench-panel="workspace" id="panel-workspace"><section class="toolbar card case-bar">
 <div class="case-bar-main">
 <span class="eyebrow">WORKSPACE</span>
@@ -81,13 +80,7 @@
 </div>
 <details class="card settings"><summary>模型设置</summary><p class="muted">密钥只保存在当前进程内，不写入项目文件、日志或导出文档。供应商名称、协议、地址和模型名会保存到本机配置。</p><div class="provider-switch"><label>已保存供应商 <select id="providerSelect"><option value="">新建供应商配置</option></select></label><button class="secondary" id="switchProvider" type="button">切换当前供应商</button></div><form class="provider-form" id="providerForm"><input id="providerName" placeholder="服务名称"/><label>协议 <select id="providerProtocol"><option value="openai_compatible">OpenAI 兼容</option></select></label><input id="providerUrl" placeholder="OpenAI 兼容 API 根地址，例如 https://…/v1"/><input id="providerModel" placeholder="模型名"/><input autocomplete="off" id="providerKey" placeholder="API 密钥" type="password"/><div class="provider-actions"><button type="submit">保存并测试</button><button class="ghost" id="clearProviderKey" type="button">清除密钥引用</button><span aria-live="polite" class="muted" id="providerResult"></span></div></form></details>
 </details></section><footer>本工作台只生成供用户或律师复核的研究草稿，不自动作出法律决定或对外发送文件。</footer></div></div></div>
-<div class="demo-mode-bar card" hidden="" id="demoModeBar">
-<div><strong>演示模式</strong><span>当前使用模拟资料和模拟研究结果，不连接后端或外部服务。</span></div>
-<button class="secondary" id="exitDemoMode" type="button">返回正式前端</button>
-</div>
-<section aria-label="演示模式" class="demo-workspace" hidden="" id="demoWorkspace"></section>
 </main>
-<script src="demo.js"></script>
 <script>
 (() => {
   const links = [...document.querySelectorAll('[data-workbench-target]')];
